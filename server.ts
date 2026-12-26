@@ -190,6 +190,13 @@ function scanLatestMtime(targetPath: string): number {
 
 function computeBuildVersion(): string {
   try {
+    const versionJsonPath = path.resolve(__dirname, 'dist', 'version.json');
+    if (fs.existsSync(versionJsonPath)) {
+      const parsed = JSON.parse(fs.readFileSync(versionJsonPath, 'utf8')) as { version?: string };
+      if (typeof parsed.version === 'string' && parsed.version.trim()) {
+        return parsed.version.trim();
+      }
+    }
     const candidates = [
       path.resolve(__dirname, 'dist', 'index.html'),
       path.resolve(__dirname, 'index.html'),
@@ -2559,6 +2566,15 @@ async function startServer() {
   server.on('close', () => clearInterval(wsPingInterval));
 
   if (!isProd) {
+    app.use((req, res, next) => {
+      const accept = req.headers.accept || '';
+      if (req.method === 'GET' && (req.path === '/' || req.path === '/index.html' || accept.includes('text/html'))) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+      next();
+    });
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

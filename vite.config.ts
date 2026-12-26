@@ -4,14 +4,17 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
+  const buildId = command === 'build' ? String(Date.now()) : 'dev';
   return {
+    define: {
+      __APP_CLIENT_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into dist/ and writes dist/version.json so /api/version
+      // matches the exact compiled client bundle across every published phone.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -24,6 +27,13 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.join(distDir, 'version.json'),
+              JSON.stringify({version: buildId, builtAt: Number(buildId) || Date.now()}),
+              'utf8',
+            );
           }
         },
       },

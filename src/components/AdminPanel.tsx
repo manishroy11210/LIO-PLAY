@@ -770,9 +770,12 @@ export function AdminPanel({
     setBusyId('push_update');
     try {
       await publishLiveAppUpdate(currentUser.uid, announcementInput);
-      flash('Live Update pushed! Sabhi connected phones par naya data & version sync ho jayega.');
+      flash(
+        'Update option sabhi users ki ID pe upar bhej diya gaya! Har user "Update Now" daba kar naya update le sakta hai.',
+      );
+      setAnnouncementInput('');
     } catch {
-      setError('Failed to push live update.');
+      setError('Failed to send update notice.');
     } finally {
       setBusyId(null);
     }
@@ -1704,24 +1707,24 @@ export function AdminPanel({
               <div className="space-y-1">
                 <h2 className="text-base font-bold text-[#F7F5F0] flex items-center gap-2">
                   <Rocket className="w-4 h-4 text-[#F5B731]" />
-                  Push Live Update to All Phones
+                  Send Update Button to All Users
                 </h2>
                 <p className="text-xs text-[#A9A4B2] leading-relaxed">
-                  Coins, Rankings aur Family chests real-time me sync hote hain. Sabhi connected phones ko turant naya version reload karne ka signal bhejne ke liye neeche yellow button dabayein.
+                  Publish karne ke baad yeh button dabayein — sabhi users ke screen ke upar ek &ldquo;Update Now&rdquo; option aa jayega jisse wo khud ek tap me naya update le sakenge (kisi ka phone auto-reload nahi hoga).
                 </p>
               </div>
 
               <form onSubmit={handlePushLiveUpdate} className="space-y-3 max-w-lg">
                 <div className="space-y-1">
                   <label className="text-xs text-[#C9C3D1]" htmlFor="live-announce">
-                    Optional Live Notice (Sabhi users ko dikhega)
+                    Optional Live Notice (Sabhi users ko upar dikhega)
                   </label>
                   <input
                     id="live-announce"
                     value={announcementInput}
                     onChange={(e) => setAnnouncementInput(e.target.value)}
                     maxLength={240}
-                    placeholder="e.g., New Lio Play update live hai!"
+                    placeholder="e.g., Naya Lio Play update live hai! Upar se update karein."
                     className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#140E12] border border-white/10 text-sm text-[#F7F5F0] placeholder-[#6F6A7A] focus:outline-none focus:ring-1 focus:ring-[#F5B731]"
                   />
                 </div>
@@ -1733,8 +1736,8 @@ export function AdminPanel({
                 >
                   <Rocket className="w-4 h-4" />
                   {busyId === 'push_update'
-                    ? 'Syncing...'
-                    : 'Push Live Update to All Phones'}
+                    ? 'Sending...'
+                    : 'Send Update Option to All Users'}
                 </button>
               </form>
             </div>

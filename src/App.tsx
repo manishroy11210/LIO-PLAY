@@ -8,10 +8,15 @@ import {
   MessageSquare,
   Plus,
   Radio,
+  RefreshCw,
   ShieldCheck,
   User,
   X,
 } from 'lucide-react';
+
+declare const __APP_CLIENT_BUILD_ID__: string;
+const CLIENT_BUILD_ID =
+  typeof __APP_CLIENT_BUILD_ID__ !== 'undefined' ? __APP_CLIENT_BUILD_ID__ : 'dev';
 import { AdminPanel } from './components/AdminPanel';
 import { AuthModal } from './components/AuthModal';
 import { CharmHub } from './components/CharmHub';
@@ -207,9 +212,21 @@ function LioPlayApp() {
   const [weekTick, setWeekTick] = useState(() => getCurrentWeekKey());
   const [bffSyncTick, setBffSyncTick] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<{
+    source: 'build' | 'admin';
+    nonce: number;
+    notice?: string;
+  } | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
 
   const initialVersionRef = useRef<string | null>(null);
-  const reloadingRef = useRef(false);
+  const initialScriptSrcRef = useRef<string>(
+    typeof document !== 'undefined'
+      ? document.querySelector('script[type="module"][src]')?.getAttribute('src') || ''
+      : '',
+  );
+  const latestAppNonceRef = useRef<number>(0);
   const skipNextCloudFamilySyncRef = useRef(false);
   const lastLocalFamilyMutationRef = useRef(0);
   const lastLocalExtrasMutationRef = useRef(0);
@@ -843,21 +860,21 @@ function LioPlayApp() {
       }
 
       const nonceKey = 'lio_play_seen_reload_nonce';
+      const nextNonce = Number(meta.forceReloadNonce || 0);
+      latestAppNonceRef.current = nextNonce;
       try {
         const storedRaw = localStorage.getItem(nonceKey);
         if (storedRaw === null) {
-          localStorage.setItem(nonceKey, String(meta.forceReloadNonce || 0));
+          localStorage.setItem(nonceKey, String(nextNonce));
         } else {
           const stored = Number(storedRaw) || 0;
-          if (meta.forceReloadNonce > stored && !reloadingRef.current) {
-            reloadingRef.current = true;
-            localStorage.setItem(nonceKey, String(meta.forceReloadNonce));
-            showToast('Naya live update aa gaya hai! Auto-updating...');
-            setTimeout(() => {
-              const nextUrl = new URL(window.location.href);
-              nextUrl.searchParams.set('v', String(meta.forceReloadNonce));
-              window.location.replace(nextUrl.toString());
-            }, 900);
+          if (nextNonce > stored) {
+            setUpdateBannerDismissed(false);
+            setAvailableUpdate((prev) => ({
+              source: prev?.source === 'build' ? 'build' : 'admin',
+              nonce: nextNonce,
+              notice: meta.announcement?.trim() || prev?.notice,
+            }));
           }
         }
       } catch {
@@ -1506,28 +1523,63 @@ function LioPlayApp() {
     leaderboard,
   ]);
 
-  // Automatic build/server version detection so other phones auto-refresh when updates are pushed
+  // Passive build & script hash detection (never auto-reloads; shows top Update Now option for users)
   useEffect(() => {
     let active = true;
+    const markUpdateAvailable = () => {
+      if (!active) return;
+      setUpdateBannerDismissed(false);
+      setAvailableUpdate((prev) =>
+        prev
+          ? { ...prev, source: 'build' }
+          : {
+              source: 'build',
+              nonce: latestAppNonceRef.current || 0,
+            },
+      );
+    };
+
     const checkVersion = async () => {
-      if (!active || reloadingRef.current) return;
+      if (!active) return;
       try {
         const res = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) return;
-        const data = (await res.json()) as { version?: string };
-        const nextVersion = typeof data.version === 'string' ? data.version.trim() : '';
-        if (!nextVersion) return;
-        if (!initialVersionRef.current) {
-          initialVersionRef.current = nextVersion;
-          return;
-        }
-        if (nextVersion !== initialVersionRef.current && !reloadingRef.current) {
-          reloadingRef.current = true;
-          showToast('New app version detected! Auto-updating...');
-          setTimeout(() => window.location.reload(), 900);
+        if (res.ok) {
+          const data = (await res.json()) as { version?: string };
+          const nextVersion = typeof data.version === 'string' ? data.version.trim() : '';
+          if (nextVersion) {
+            if (CLIENT_BUILD_ID !== 'dev') {
+              if (nextVersion !== CLIENT_BUILD_ID) {
+                markUpdateAvailable();
+                return;
+              }
+            } else {
+              if (!initialVersionRef.current) {
+                initialVersionRef.current = nextVersion;
+              } else if (nextVersion !== initialVersionRef.current) {
+                markUpdateAvailable();
+                return;
+              }
+            }
+          }
         }
       } catch {
         // Ignore transient network errors
+      }
+
+      // Secondary check: verify entry script hash inside fresh index.html
+      if (initialScriptSrcRef.current.includes('/assets/')) {
+        try {
+          const htmlRes = await fetch(`/?vcheck=${Date.now()}`, { cache: 'no-store' });
+          if (!htmlRes.ok) return;
+          const html = await htmlRes.text();
+          const match = html.match(/<script[^>]+type=["']module["'][^>]+src=["']([^"']+)["']/i);
+          const remoteSrc = match?.[1] || '';
+          if (remoteSrc && remoteSrc !== initialScriptSrcRef.current) {
+            markUpdateAvailable();
+          }
+        } catch {
+          // Ignore transient network errors
+        }
       }
     };
 
@@ -1545,7 +1597,92 @@ function LioPlayApp() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, [showToast]);
+  }, []);
+
+  const handleApplyAppUpdate = useCallback(async () => {
+    if (applyingUpdate) return;
+    setApplyingUpdate(true);
+    try {
+      const seenNonce = Math.max(latestAppNonceRef.current || 0, availableUpdate?.nonce || 0);
+      if (seenNonce > 0) {
+        localStorage.setItem('lio_play_seen_reload_nonce', String(seenNonce));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // ignore cache cleanup errors
+    }
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('v', String(Date.now()));
+    window.location.replace(nextUrl.toString());
+  }, [applyingUpdate, availableUpdate]);
+
+  const isFullScreenRoomOpen = Boolean(activeRoom && !roomMinimized);
+  const topUpdateBanner = availableUpdate ? (
+    updateBannerDismissed ? (
+      <button
+        type="button"
+        onClick={handleApplyAppUpdate}
+        disabled={applyingUpdate}
+        className="fixed top-3 right-3 z-[120] min-h-[36px] px-3 rounded-full bg-[#F5B731] hover:bg-[#f7c450] text-[#140E07] text-xs font-extrabold shadow-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-60 border border-[#FFFBEB]/50"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${applyingUpdate ? 'animate-spin' : ''}`} />
+        {applyingUpdate ? 'Updating...' : 'Update'}
+      </button>
+    ) : (
+      <div
+        role="region"
+        aria-label="App Update Available"
+        className={`${
+          isFullScreenRoomOpen ? 'fixed top-0 inset-x-0' : 'sticky top-0 w-full'
+        } z-[120] bg-gradient-to-r from-[#2D1D0D] via-[#41280F] to-[#2D1D0D] border-b border-[#F5B731]/55 shadow-lg px-3 sm:px-6 py-2 flex items-center justify-between gap-3`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-7 h-7 rounded-lg bg-[#F5B731]/20 border border-[#F5B731]/45 flex items-center justify-center text-[#FDE047] shrink-0">
+            <RefreshCw className={`w-3.5 h-3.5 ${applyingUpdate ? 'animate-spin' : ''}`} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-[#FFFBEB] truncate">
+              Naya Update Available Hai!
+            </p>
+            {availableUpdate.notice && (
+              <p className="text-[11px] text-[#FFE6A3]/85 truncate">
+                {availableUpdate.notice}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleApplyAppUpdate}
+            disabled={applyingUpdate}
+            className="min-h-[34px] px-3.5 rounded-lg bg-[#F5B731] hover:bg-[#f7c450] text-[#140E07] text-xs font-extrabold cursor-pointer disabled:opacity-60 transition-colors"
+          >
+            {applyingUpdate ? 'Updating...' : 'Update Now'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setUpdateBannerDismissed(true)}
+            aria-label="Minimize update banner"
+            className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-[#FFE6A3]/80 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    )
+  ) : null;
 
   // Sync joined family progress to Firestore for shared family rankings & steal targets
   useEffect(() => {
@@ -2364,6 +2501,7 @@ function LioPlayApp() {
   if (!user) {
     return (
       <>
+        {topUpdateBanner}
         <LoginWelcomeScreen onSuccess={(msg) => showToast(msg)} />
         {toast && (
           <div
@@ -2379,6 +2517,7 @@ function LioPlayApp() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#2A1B1E] via-[#1B1218] to-[#110C12] text-[#F7F5F0] flex flex-col">
+      {topUpdateBanner}
       {/* Top Resource Header Bar (Single Currency: Lio Coin) - Shown ONLY on Home page */}
       {tab === 'home' && (!activeRoom || roomMinimized) && (
         <header className="sticky top-0 z-40 h-16 bg-[#2F1F1A]/95 backdrop-blur-md border-b border-[#D4A14E]/35 shadow-lg">
