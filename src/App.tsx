@@ -107,6 +107,7 @@ import {
   addVipGrowthToExtras,
   calculateVipGrowthFromSpend,
   getEffectiveVipLevel,
+  getFrameImageUrl,
   getFrameRingClass,
   getVipLevel,
   loadUserBffBonds,
@@ -119,6 +120,7 @@ import {
   type UserInventoryItem,
   type VipPlan,
 } from './lib/shopCatalog';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './components/AvatarFrameOverlay';
 import {
   createDefaultSocialStore,
   loadSocialStore,
@@ -851,7 +853,11 @@ function LioPlayApp() {
             reloadingRef.current = true;
             localStorage.setItem(nonceKey, String(meta.forceReloadNonce));
             showToast('Naya live update aa gaya hai! Auto-updating...');
-            setTimeout(() => window.location.reload(), 900);
+            setTimeout(() => {
+              const nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.set('v', String(meta.forceReloadNonce));
+              window.location.replace(nextUrl.toString());
+            }, 900);
           }
         }
       } catch {
@@ -2391,24 +2397,32 @@ function LioPlayApp() {
               aria-label={user ? 'Open profile' : 'Sign in'}
               className="flex items-center gap-2 cursor-pointer"
             >
-              <div
-                className={`w-10 h-10 rounded-full overflow-hidden ${getFrameRingClass(extras.equippedFrameId)} bg-[#1B1218] flex items-center justify-center shrink-0`}
-              >
-                {extras.customAvatarUrl || user?.photoURL ? (
-                  <img
-                    src={extras.customAvatarUrl || user?.photoURL}
-                    alt={user.displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <img
-                    src={LION_LOGO}
-                    alt="Lio Play"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                )}
+              <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
+                <div
+                  className={`w-full h-full rounded-full overflow-hidden ${
+                    getFrameImageUrl(extras.equippedFrameId)
+                      ? ''
+                      : getFrameRingClass(extras.equippedFrameId)
+                  } bg-[#1B1218] flex items-center justify-center`}
+                  style={getFrameAvatarInsetStyle(extras.equippedFrameId)}
+                >
+                  {extras.customAvatarUrl || user?.photoURL ? (
+                    <img
+                      src={extras.customAvatarUrl || user?.photoURL}
+                      alt={user.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={LION_LOGO}
+                      alt="Lio Play"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                </div>
+                <AvatarFrameOverlay frameId={extras.equippedFrameId} variant="compact" />
               </div>
               <span className="hidden lg:inline font-display text-lg font-bold text-[#F7F5F0] whitespace-nowrap">
                 Lio Play
@@ -2868,7 +2882,7 @@ function LioPlayApp() {
             onOpenAdmin={() => setTab('admin')}
             onOpenVip={() => setTab('vip')}
             onOpenShop={() => {
-              setShopInitialCategory('relationship');
+              setShopInitialCategory('decorations');
               setTab('shop');
             }}
             onOpenInventory={() => setTab('inventory')}
@@ -2915,6 +2929,7 @@ function LioPlayApp() {
         ) : tab === 'inventory' ? (
           <InventoryView
             extras={extras}
+            avatarUrl={user?.photoURL}
             onBack={() => setTab('me')}
             onOpenShop={() => {
               setShopInitialCategory('decorations');

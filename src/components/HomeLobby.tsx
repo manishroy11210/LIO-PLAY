@@ -16,7 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { COVER_IMAGES, getCharmTierInfo } from '../lib/catalog';
-import { getFrameRingClass } from '../lib/shopCatalog';
+import { getFrameImageUrl, getFrameRingClass } from '../lib/shopCatalog';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './AvatarFrameOverlay';
 import type { PublicProfile, UserAccount, VoiceRoom } from '../types';
 import { LioCoinIcon } from './LioCoinIcon';
 import { FriendsDomeIcon, RankingDomeIcon, TasksDomeIcon } from './CustomIcons';
@@ -513,26 +514,32 @@ export function HomeLobby({
                       }}
                       className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer hover:opacity-90"
                     >
-                      <div
-                        className={`relative w-10 h-10 rounded-full bg-[#2F2129] flex items-center justify-center overflow-hidden shrink-0 ${
-                          friend.equippedFrameId
-                            ? getFrameRingClass(friend.equippedFrameId)
-                            : 'ring-1 ring-white/10'
-                        }`}
-                      >
-                        {friend.photoURL ? (
-                          <img
-                            src={friend.photoURL}
-                            alt={friend.displayName}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="font-bold text-[#F7F5F0] text-sm">
-                            {friend.displayName.charAt(0).toUpperCase()}
-                          </span>
-                        )}
-                        <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22C55E] ring-2 ring-[#1A1218]" />
+                      <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
+                        <div
+                          className={`relative w-full h-full rounded-full bg-[#2F2129] flex items-center justify-center overflow-hidden ${
+                            friend.equippedFrameId
+                              ? getFrameImageUrl(friend.equippedFrameId)
+                                ? ''
+                                : getFrameRingClass(friend.equippedFrameId)
+                              : 'ring-1 ring-white/10'
+                          }`}
+                          style={getFrameAvatarInsetStyle(friend.equippedFrameId)}
+                        >
+                          {friend.photoURL ? (
+                            <img
+                              src={friend.photoURL}
+                              alt={friend.displayName}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="font-bold text-[#F7F5F0] text-sm">
+                              {friend.displayName.charAt(0).toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <AvatarFrameOverlay frameId={friend.equippedFrameId} variant="compact" />
+                        <span className="absolute bottom-0 right-0 z-30 w-2.5 h-2.5 rounded-full bg-[#22C55E] ring-2 ring-[#1A1218]" />
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-[#F7F5F0] truncate">

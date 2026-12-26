@@ -952,6 +952,20 @@ export function AdminPanel({
               Top-Up &amp; VIP: {topUpEnabled ? 'ON' : 'OFF'}
             </button>
           )}
+          {(isSuperAdmin || perms.manageSystem) && (
+            <button
+              type="button"
+              onClick={(e) => {
+                setSection('system');
+                void handlePushLiveUpdate(e);
+              }}
+              disabled={busyId === 'push_update'}
+              className="min-h-[42px] px-4 rounded-xl bg-[#F5B731] hover:bg-[#F6C24A] text-[#140E07] text-xs font-extrabold flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              <Rocket className="w-4 h-4" />
+              {busyId === 'push_update' ? 'Syncing...' : 'Push Live Update'}
+            </button>
+          )}
           <button
             onClick={loadAll}
             disabled={loading}
@@ -1685,6 +1699,47 @@ export function AdminPanel({
       {/* LIVE SYNC, TOP-UP CONTROL & AUTO UPDATE SECTION */}
       {section === 'system' && (
         <section className="space-y-6">
+          {(perms.manageSystem || isSuperAdmin) && (
+            <div className="rounded-3xl bg-[#24191F] p-5 sm:p-6 space-y-4 border border-[#F5B731]/35">
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-[#F7F5F0] flex items-center gap-2">
+                  <Rocket className="w-4 h-4 text-[#F5B731]" />
+                  Push Live Update to All Phones
+                </h2>
+                <p className="text-xs text-[#A9A4B2] leading-relaxed">
+                  Coins, Rankings aur Family chests real-time me sync hote hain. Sabhi connected phones ko turant naya version reload karne ka signal bhejne ke liye neeche yellow button dabayein.
+                </p>
+              </div>
+
+              <form onSubmit={handlePushLiveUpdate} className="space-y-3 max-w-lg">
+                <div className="space-y-1">
+                  <label className="text-xs text-[#C9C3D1]" htmlFor="live-announce">
+                    Optional Live Notice (Sabhi users ko dikhega)
+                  </label>
+                  <input
+                    id="live-announce"
+                    value={announcementInput}
+                    onChange={(e) => setAnnouncementInput(e.target.value)}
+                    maxLength={240}
+                    placeholder="e.g., New Lio Play update live hai!"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#140E12] border border-white/10 text-sm text-[#F7F5F0] placeholder-[#6F6A7A] focus:outline-none focus:ring-1 focus:ring-[#F5B731]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busyId === 'push_update'}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#F5B731] text-[#140E07] text-xs font-extrabold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Rocket className="w-4 h-4" />
+                  {busyId === 'push_update'
+                    ? 'Syncing...'
+                    : 'Push Live Update to All Phones'}
+                </button>
+              </form>
+            </div>
+          )}
+
           {/* Top-Up ON/OFF Switch */}
           <div className={`rounded-3xl bg-[#24191F] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border ${topUpEnabled ? 'border-emerald-400/30' : 'border-[#F45B69]/35'}`}>
             <div className="space-y-1">
@@ -1804,46 +1859,6 @@ export function AdminPanel({
             </div>
           )}
 
-          {perms.manageSystem && (
-            <div className="rounded-3xl bg-[#24191F] p-5 sm:p-6 space-y-4">
-              <div className="space-y-1">
-                <h2 className="text-base font-bold text-[#F7F5F0] flex items-center gap-2">
-                  <Rocket className="w-4 h-4 text-[#F5B731]" />
-                  Push Live Update to Other Phones
-                </h2>
-                <p className="text-xs text-[#A9A4B2] leading-relaxed">
-                  Coins, Rankings aur Points real-time me sabhi phones par bina reload ke update hote hain. Agar koi purana phone ya version hold kar raha ho, toh neeche button dabakar turant sabhi connected phones ko auto-refresh/update signal bhej sakte hain.
-                </p>
-              </div>
-
-              <form onSubmit={handlePushLiveUpdate} className="space-y-3 max-w-lg">
-                <div className="space-y-1">
-                  <label className="text-xs text-[#C9C3D1]" htmlFor="live-announce">
-                    Optional Live Notice (Sabhi users ko dikhega)
-                  </label>
-                  <input
-                    id="live-announce"
-                    value={announcementInput}
-                    onChange={(e) => setAnnouncementInput(e.target.value)}
-                    maxLength={240}
-                    placeholder="e.g., New Lio Play update live hai!"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#140E12] border border-white/10 text-sm text-[#F7F5F0] placeholder-[#6F6A7A] focus:outline-none focus:ring-1 focus:ring-[#F5B731]"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={busyId === 'push_update'}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#F5B731] text-[#140E07] text-xs font-extrabold flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <Rocket className="w-4 h-4" />
-                  {busyId === 'push_update'
-                    ? 'Syncing...'
-                    : 'Push Live Update to All Phones'}
-                </button>
-              </form>
-            </div>
-          )}
         </section>
       )}
 

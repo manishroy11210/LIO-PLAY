@@ -90,6 +90,7 @@ import { VoiceControlsModal } from './VoiceControlsModal';
 import { compressAvatarForCloud } from '../lib/imagePicker';
 import {
   awardBffTagExp,
+  getFrameImageUrl,
   getFrameRingClass,
   getRelationshipTagLevelInfo,
   getRelationshipTagMeta,
@@ -103,6 +104,7 @@ import {
   updateBffBondMotto,
   type UserGiftPackageItem,
 } from '../lib/shopCatalog';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './AvatarFrameOverlay';
 import { playGiftChime, playLuxuryGiftSound } from '../lib/sound';
 import chestBlueOpenImg from '../assets/images/chest_blue_open_1797841360029.jpg';
 import {
@@ -2666,15 +2668,20 @@ export function VoiceRoomView({
                   }}
                   className={`relative ${
                     compact ? 'w-14 h-14 sm:w-16 sm:h-16' : 'w-17 h-17 sm:w-20 sm:h-20'
-                  } rounded-full p-0.5 cursor-pointer transition-all ${
+                  } rounded-full p-0.5 cursor-pointer transition-all flex items-center justify-center ${
                     isHostSpeaking
                       ? 'bg-gradient-to-br from-[#F59E0B] via-[#FBBF24] to-[#FDE68A] ring-2 ring-[#F5B731]/85 animate-speaking-neon-pulse'
                       : hostFrameId
-                        ? `bg-[#1A1224] ${getFrameRingClass(hostFrameId)}`
+                        ? getFrameImageUrl(hostFrameId)
+                          ? 'bg-transparent'
+                          : `bg-[#1A1224] ${getFrameRingClass(hostFrameId)}`
                         : 'bg-gradient-to-br from-[#F5B731] via-[#EC4899] to-[#8B5CF6] shadow-[0_0_16px_rgba(245,183,49,0.28)]'
                   }`}
                 >
-                  <div className="w-full h-full rounded-full bg-[#1A1224] overflow-hidden flex items-center justify-center">
+                  <div
+                    className="w-full h-full rounded-full bg-[#1A1224] overflow-hidden flex items-center justify-center"
+                    style={getFrameAvatarInsetStyle(hostFrameId)}
+                  >
                     {hostAvatar ? (
                       <img
                         src={hostAvatar}
@@ -2690,9 +2697,10 @@ export function VoiceRoomView({
                       <Crown className="w-6 h-6 text-[#F5B731]" />
                     )}
                   </div>
+                  <AvatarFrameOverlay frameId={hostFrameId} variant="compact" />
                   {hostSeat ? (
                     <span
-                      className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center text-[9px] ${
+                      className={`absolute -bottom-0.5 -right-0.5 z-30 w-4 h-4 rounded-full flex items-center justify-center text-[9px] ${
                         hostSeat.muted ? 'bg-[#3F2B48] text-[#FDA4AF]' : 'bg-[#22C55E] text-[#052E16]'
                       }`}
                     >
@@ -2700,7 +2708,7 @@ export function VoiceRoomView({
                     </span>
                   ) : ownerIsOnlineHere ? (
                     <span
-                      className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-[#1A1224]"
+                      className="absolute -bottom-0.5 -right-0.5 z-30 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-[#1A1224]"
                       title="Owner is live in room"
                     />
                   ) : null}
@@ -2784,7 +2792,9 @@ export function VoiceRoomView({
                 ? isSeatSpeaking
                   ? 'ring-2 ring-[#F5B731]/90 bg-[#1B2C4A]/92 animate-speaking-neon-pulse'
                   : getUserFrameId(seat.userId)
-                    ? `${getFrameRingClass(getUserFrameId(seat.userId))} bg-[#1B2C4A]/92`
+                    ? getFrameImageUrl(getUserFrameId(seat.userId))
+                      ? 'bg-transparent'
+                      : `${getFrameRingClass(getUserFrameId(seat.userId))} bg-[#1B2C4A]/92`
                     : isSeatAdmin
                       ? 'ring-2 ring-[#60A5FA] bg-[#1B2C4A]/92 shadow-md'
                       : 'ring-2 ring-[#F5B731] bg-[#1B2C4A]/92 shadow-md'
@@ -2794,18 +2804,26 @@ export function VoiceRoomView({
             }`}
           >
             {seat ? (
-              seatAvatar ? (
-                <img
-                  src={seatAvatar}
-                  alt={seat.displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full rounded-full object-cover"
-                />
-              ) : (
-                <span className="font-bold text-[#F7F5F0] text-sm">
-                  {seat.displayName.charAt(0).toUpperCase()}
-                </span>
-              )
+              <>
+                <div
+                  className="w-full h-full rounded-full overflow-hidden flex items-center justify-center bg-[#1B2C4A]"
+                  style={getFrameAvatarInsetStyle(getUserFrameId(seat.userId))}
+                >
+                  {seatAvatar ? (
+                    <img
+                      src={seatAvatar}
+                      alt={seat.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="font-bold text-[#F7F5F0] text-sm">
+                      {seat.displayName.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <AvatarFrameOverlay frameId={getUserFrameId(seat.userId)} variant="compact" />
+              </>
             ) : isLocked ? (
               <Lock className="w-4 h-4" />
             ) : (
@@ -2815,7 +2833,7 @@ export function VoiceRoomView({
             {seat && isSeatAdmin && (
               <span
                 title="Room Admin"
-                className="absolute -top-0.5 -left-0.5 w-4 h-4 rounded-full bg-[#1D4ED8] flex items-center justify-center text-white"
+                className="absolute -top-0.5 -left-0.5 z-30 w-4 h-4 rounded-full bg-[#1D4ED8] flex items-center justify-center text-white"
               >
                 <Shield className="w-2.5 h-2.5" />
               </span>
@@ -3688,7 +3706,9 @@ export function VoiceRoomView({
                               ? isOwnerSideSpeaking
                                 ? 'ring-2 ring-[#F5B731]/85 bg-[#1B2C4A]/90 animate-speaking-neon-pulse'
                                 : getUserFrameId(ownerSideSeat.userId)
-                                  ? `${getFrameRingClass(getUserFrameId(ownerSideSeat.userId))} bg-[#1B2C4A]/90`
+                                  ? getFrameImageUrl(getUserFrameId(ownerSideSeat.userId))
+                                    ? 'bg-transparent'
+                                    : `${getFrameRingClass(getUserFrameId(ownerSideSeat.userId))} bg-[#1B2C4A]/90`
                                   : 'ring-2 ring-[#EC4899] bg-[#1B2C4A]/90 shadow-md'
                               : ownerSideSeatLocked
                                 ? 'bg-[#0F1B2E]/75 border-[1.5px] border-[#F43F5E]/45 text-[#FDA4AF]'
@@ -3696,18 +3716,29 @@ export function VoiceRoomView({
                           }`}
                         >
                           {ownerSideSeat ? (
-                            ownerSideAvatar ? (
-                              <img
-                                src={ownerSideAvatar}
-                                alt={ownerSideSeat.displayName}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full rounded-full object-cover"
+                            <>
+                              <div
+                                className="w-full h-full rounded-full overflow-hidden flex items-center justify-center bg-[#1B2C4A]"
+                                style={getFrameAvatarInsetStyle(getUserFrameId(ownerSideSeat.userId))}
+                              >
+                                {ownerSideAvatar ? (
+                                  <img
+                                    src={ownerSideAvatar}
+                                    alt={ownerSideSeat.displayName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full rounded-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="font-bold text-[#F7F5F0] text-sm">
+                                    {ownerSideSeat.displayName.charAt(0).toUpperCase()}
+                                  </span>
+                                )}
+                              </div>
+                              <AvatarFrameOverlay
+                                frameId={getUserFrameId(ownerSideSeat.userId)}
+                                variant="compact"
                               />
-                            ) : (
-                              <span className="font-bold text-[#F7F5F0] text-sm">
-                                {ownerSideSeat.displayName.charAt(0).toUpperCase()}
-                              </span>
-                            )
+                            </>
                           ) : ownerSideSeatLocked ? (
                             <Lock className="w-4 h-4" />
                           ) : (
@@ -3717,7 +3748,7 @@ export function VoiceRoomView({
                           {ownerSideSeat && activeAdminUids.has(ownerSideSeat.userId) && (
                             <span
                               title="Room Admin"
-                              className="absolute -top-0.5 -left-0.5 w-4 h-4 rounded-full bg-[#1D4ED8] flex items-center justify-center text-white"
+                              className="absolute -top-0.5 -left-0.5 z-30 w-4 h-4 rounded-full bg-[#1D4ED8] flex items-center justify-center text-white"
                             >
                               <Shield className="w-2.5 h-2.5" />
                             </span>
@@ -3725,7 +3756,7 @@ export function VoiceRoomView({
 
                           {ownerSideSeat && (
                             <span
-                              className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center text-[9px] ${
+                              className={`absolute -bottom-0.5 -right-0.5 z-30 w-4 h-4 rounded-full flex items-center justify-center text-[9px] ${
                                 ownerSideSeat.muted ? 'bg-[#3F2B48] text-[#FDA4AF]' : 'bg-[#22C55E] text-[#052E16]'
                               }`}
                             >

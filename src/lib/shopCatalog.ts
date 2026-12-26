@@ -44,9 +44,326 @@ export interface ShopItem {
     | 'item_growth'
     | 'item_fancy_id';
   tag?: string;
+  frameImage?: string;
 }
 
-export const SHOP_ITEMS: ShopItem[] = [];
+export interface AvatarFrameConfig {
+  id: string;
+  imageUrl: string;
+  /** Scale applied to the circular photo inside the frame slot so the face fits cleanly inside the inner bezel while keeping outer frame width balanced across seats */
+  avatarScale: number;
+  /** Scale applied to the frame PNG overlay relative to the slot box (profile / modal / shop preview) */
+  frameScale: number;
+  /** Slightly tighter frame scale for compact lists & voice room seats so adjacent items never collide */
+  compactFrameScale: number;
+  /** Vertical & horizontal offset % to dead-center asymmetrical bezels around the avatar */
+  offsetY?: number;
+  offsetX?: number;
+  /** Glow shadow CSS color for dark backdrops */
+  glowColor: string;
+  /** Rotating 3D conic aura gradient behind the ornate bezel */
+  auraGradient: string;
+  /** Primary & secondary diamond flare colors */
+  sparkleColor: string;
+  accentSparkle: string;
+  /** Optional embossed 3D crest nameplate rendered inside the top plaque */
+  crestText?: string;
+  /** 'smooth' uses calm gentle shimmer/glow; 'royal3d' uses bold 3D tilt + floating orbs */
+  animationStyle?: 'royal3d' | 'smooth';
+  /** Separate body & flapping wing layers for articulated 3D wing beats */
+  bodyImageUrl?: string;
+  leftWingUrl?: string;
+  rightWingUrl?: string;
+  leftWingOrigin?: string;
+  rightWingOrigin?: string;
+}
+
+export const AVATAR_FRAME_CONFIGS: Record<string, AvatarFrameConfig> = {
+  frame_weplay_emerald: {
+    id: 'frame_weplay_emerald',
+    imageUrl: '/assets/frames/weplay-emerald.png',
+    avatarScale: 0.78,
+    frameScale: 1.56,
+    compactFrameScale: 1.51,
+    offsetX: 0,
+    offsetY: 0,
+    glowColor: 'rgba(16,185,129,0.58)',
+    auraGradient:
+      'conic-gradient(from 0deg, #10b981 0deg, #fde047 90deg, #059669 180deg, #f59e0b 270deg, #10b981 360deg)',
+    sparkleColor: '#ECFDF5',
+    accentSparkle: '#FDE047',
+    animationStyle: 'smooth',
+  },
+  frame_wolf_lion: {
+    id: 'frame_wolf_lion',
+    imageUrl: '/assets/frames/wolf-lion.png',
+    avatarScale: 0.8,
+    frameScale: 1.66,
+    compactFrameScale: 1.6,
+    offsetX: 1.8,
+    offsetY: -0.3,
+    glowColor: 'rgba(16,185,129,0.62)',
+    auraGradient:
+      'conic-gradient(from 0deg, #34d399 0deg, #facc15 85deg, #047857 180deg, #fde047 270deg, #34d399 360deg)',
+    sparkleColor: '#A7F3D0',
+    accentSparkle: '#FDE047',
+    animationStyle: 'smooth',
+  },
+  frame_lion_sunrise: {
+    id: 'frame_lion_sunrise',
+    imageUrl: '/assets/frames/lion-sunrise.png',
+    avatarScale: 0.79,
+    frameScale: 1.56,
+    compactFrameScale: 1.51,
+    offsetX: 0.2,
+    offsetY: -0.2,
+    glowColor: 'rgba(245,158,11,0.6)',
+    auraGradient:
+      'conic-gradient(from 0deg, #fde047 0deg, #f97316 95deg, #fbbf24 185deg, #b45309 275deg, #fde047 360deg)',
+    sparkleColor: '#FFFBEB',
+    accentSparkle: '#FB923C',
+    animationStyle: 'smooth',
+  },
+  frame_lio_king: {
+    id: 'frame_lio_king',
+    imageUrl: '/assets/frames/lio-king.png',
+    bodyImageUrl: '/assets/frames/lio-king-body.png',
+    leftWingUrl: '/assets/frames/lio-king-wing-left.png',
+    rightWingUrl: '/assets/frames/lio-king-wing-right.png',
+    leftWingOrigin: '21% 31%',
+    rightWingOrigin: '79% 31%',
+    avatarScale: 0.8,
+    frameScale: 1.64,
+    compactFrameScale: 1.58,
+    offsetY: 0,
+    glowColor: 'rgba(251,146,60,0.68)',
+    auraGradient:
+      'conic-gradient(from 0deg, #facc15 0deg, #f97316 65deg, #2563eb 130deg, #38bdf8 180deg, #dc2626 245deg, #fde047 315deg, #facc15 360deg)',
+    sparkleColor: '#FFFBEB',
+    accentSparkle: '#38BDF8',
+    crestText: 'LIO KING',
+  },
+  frame_royal_crown: {
+    id: 'frame_royal_crown',
+    imageUrl: '/assets/frames/royal-crown.png',
+    avatarScale: 0.78,
+    frameScale: 1.9,
+    compactFrameScale: 1.84,
+    offsetY: 0,
+    glowColor: 'rgba(245,183,49,0.58)',
+    auraGradient:
+      'conic-gradient(from 0deg, #fde047 0deg, #f59e0b 90deg, #fffbeb 180deg, #b45309 270deg, #fde047 360deg)',
+    sparkleColor: '#FEF9C3',
+    accentSparkle: '#F59E0B',
+  },
+  frame_phoenix_ember: {
+    id: 'frame_phoenix_ember',
+    imageUrl: '/assets/frames/phoenix-ember.png',
+    avatarScale: 0.76,
+    frameScale: 1.7,
+    compactFrameScale: 1.65,
+    offsetY: 0,
+    glowColor: 'rgba(249,115,22,0.62)',
+    auraGradient:
+      'conic-gradient(from 0deg, #fb923c 0deg, #ef4444 90deg, #fde047 180deg, #dc2626 270deg, #fb923c 360deg)',
+    sparkleColor: '#FEF08A',
+    accentSparkle: '#FB7185',
+  },
+  frame_celestial_lotus: {
+    id: 'frame_celestial_lotus',
+    imageUrl: '/assets/frames/celestial-lotus.png',
+    avatarScale: 0.9,
+    frameScale: 1.58,
+    compactFrameScale: 1.54,
+    offsetY: 0,
+    glowColor: 'rgba(244,114,182,0.56)',
+    auraGradient:
+      'conic-gradient(from 0deg, #f9a8d4 0deg, #ec4899 95deg, #fff1f2 185deg, #a855f7 275deg, #f9a8d4 360deg)',
+    sparkleColor: '#FFF1F2',
+    accentSparkle: '#F472B6',
+  },
+  frame_frost_dragon: {
+    id: 'frame_frost_dragon',
+    imageUrl: '/assets/frames/frost-dragon.png',
+    avatarScale: 0.87,
+    frameScale: 1.55,
+    compactFrameScale: 1.5,
+    offsetY: 0,
+    glowColor: 'rgba(56,189,248,0.62)',
+    auraGradient:
+      'conic-gradient(from 0deg, #7dd3fc 0deg, #0284c7 90deg, #f0f9ff 180deg, #2563eb 270deg, #7dd3fc 360deg)',
+    sparkleColor: '#F0F9FF',
+    accentSparkle: '#38BDF8',
+  },
+  frame_emerald_jade: {
+    id: 'frame_emerald_jade',
+    imageUrl: '/assets/frames/emerald-jade.png',
+    avatarScale: 0.79,
+    frameScale: 1.69,
+    compactFrameScale: 1.63,
+    offsetY: 0,
+    glowColor: 'rgba(16,185,129,0.56)',
+    auraGradient:
+      'conic-gradient(from 0deg, #34d399 0deg, #059669 90deg, #fde68a 180deg, #10b981 270deg, #34d399 360deg)',
+    sparkleColor: '#ECFDF5',
+    accentSparkle: '#FDE047',
+  },
+  frame_nebula_aurora: {
+    id: 'frame_nebula_aurora',
+    imageUrl: '/assets/frames/nebula-aurora.png',
+    avatarScale: 0.95,
+    frameScale: 1.5,
+    compactFrameScale: 1.46,
+    offsetY: 0,
+    glowColor: 'rgba(168,85,247,0.6)',
+    auraGradient:
+      'conic-gradient(from 0deg, #c084fc 0deg, #38bdf8 100deg, #f472b6 200deg, #7c3aed 290deg, #c084fc 360deg)',
+    sparkleColor: '#F5F3FF',
+    accentSparkle: '#38BDF8',
+  },
+};
+
+export function getAvatarFrameConfig(frameId?: string | null): AvatarFrameConfig | null {
+  if (!frameId) return null;
+  return AVATAR_FRAME_CONFIGS[frameId] ?? null;
+}
+
+export function getFrameImageUrl(frameId?: string | null): string | null {
+  return getAvatarFrameConfig(frameId)?.imageUrl ?? null;
+}
+
+export const SHOP_ITEMS: ShopItem[] = [
+  {
+    id: 'frame_weplay_emerald',
+    name: 'Emerald Sovereign',
+    subtitle: 'Green & gold live shimmer',
+    category: 'decorations',
+    section: 'frame',
+    price: 3800,
+    accentFrom: '#064E3B',
+    accentTo: '#34D399',
+    iconKey: 'frame_emerald',
+    tag: 'New',
+    frameImage: '/assets/frames/weplay-emerald.png',
+  },
+  {
+    id: 'frame_wolf_lion',
+    name: 'Wolf & Lion Apex',
+    subtitle: 'Anime e-sports emerald crest',
+    category: 'decorations',
+    section: 'frame',
+    price: 4200,
+    accentFrom: '#065F46',
+    accentTo: '#FACC15',
+    iconKey: 'frame_star',
+    tag: 'E-Sports',
+    frameImage: '/assets/frames/wolf-lion.png',
+  },
+  {
+    id: 'frame_lion_sunrise',
+    name: 'Lion King Sunrise',
+    subtitle: 'Golden mane amber glow',
+    category: 'decorations',
+    section: 'frame',
+    price: 4600,
+    accentFrom: '#92400E',
+    accentTo: '#FBBF24',
+    iconKey: 'frame_crown',
+    tag: 'Royal',
+    frameImage: '/assets/frames/lion-sunrise.png',
+  },
+  {
+    id: 'frame_lio_king',
+    name: 'Lio King Frame',
+    subtitle: '3D animated winged crest',
+    category: 'decorations',
+    section: 'frame',
+    price: 5000,
+    accentFrom: '#1D4ED8',
+    accentTo: '#F59E0B',
+    iconKey: 'frame_crown',
+    tag: '3D King',
+    frameImage: '/assets/frames/lio-king.png',
+  },
+  {
+    id: 'frame_royal_crown',
+    name: 'Royal Crown',
+    subtitle: '24K gold baroque frame',
+    category: 'decorations',
+    section: 'frame',
+    price: 3500,
+    accentFrom: '#B45309',
+    accentTo: '#FDE047',
+    iconKey: 'frame_crown',
+    tag: 'Royal',
+    frameImage: '/assets/frames/royal-crown.png',
+  },
+  {
+    id: 'frame_phoenix_ember',
+    name: 'Phoenix Ember',
+    subtitle: 'Blazing wing crest',
+    category: 'decorations',
+    section: 'frame',
+    price: 4000,
+    accentFrom: '#991B1B',
+    accentTo: '#FB923C',
+    iconKey: 'frame_flame',
+    tag: 'Popular',
+    frameImage: '/assets/frames/phoenix-ember.png',
+  },
+  {
+    id: 'frame_frost_dragon',
+    name: 'Frost Dragon',
+    subtitle: 'Ice crystal guardian',
+    category: 'decorations',
+    section: 'frame',
+    price: 4500,
+    accentFrom: '#0369A1',
+    accentTo: '#7DD3FC',
+    iconKey: 'frame_star',
+    tag: 'Limited',
+    frameImage: '/assets/frames/frost-dragon.png',
+  },
+  {
+    id: 'frame_emerald_jade',
+    name: 'Emerald Jade',
+    subtitle: 'Imperial gold filigree',
+    category: 'decorations',
+    section: 'frame',
+    price: 3200,
+    accentFrom: '#065F46',
+    accentTo: '#34D399',
+    iconKey: 'frame_emerald',
+    tag: 'Classic',
+    frameImage: '/assets/frames/emerald-jade.png',
+  },
+  {
+    id: 'frame_celestial_lotus',
+    name: 'Celestial Lotus',
+    subtitle: 'Rose gold pearl bloom',
+    category: 'decorations',
+    section: 'frame',
+    price: 2800,
+    accentFrom: '#9D174D',
+    accentTo: '#F9A8D4',
+    iconKey: 'frame_rose',
+    tag: 'New',
+    frameImage: '/assets/frames/celestial-lotus.png',
+  },
+  {
+    id: 'frame_nebula_aurora',
+    name: 'Starlight Aurora',
+    subtitle: 'Crescent galaxy ring',
+    category: 'decorations',
+    section: 'frame',
+    price: 2200,
+    accentFrom: '#5B21B6',
+    accentTo: '#38BDF8',
+    iconKey: 'frame_gold',
+    tag: 'New',
+    frameImage: '/assets/frames/nebula-aurora.png',
+  },
+];
 
 export interface VipPlan {
   id: string;
@@ -212,6 +529,26 @@ export const VIP_RELEGATION_TABLE: VipRelegationRow[] = [
 
 export function getFrameRingClass(frameId: string | null): string {
   switch (frameId) {
+    case 'frame_weplay_emerald':
+      return 'ring-2 ring-[#34D399]/85 shadow-[0_0_18px_rgba(16,185,129,0.55)]';
+    case 'frame_wolf_lion':
+      return 'ring-2 ring-[#4ADE80]/85 shadow-[0_0_18px_rgba(34,197,94,0.55)]';
+    case 'frame_lion_sunrise':
+      return 'ring-2 ring-[#FBBF24]/90 shadow-[0_0_18px_rgba(245,158,11,0.58)]';
+    case 'frame_lio_king':
+      return 'ring-2 ring-[#FACC15]/90 shadow-[0_0_22px_rgba(249,115,22,0.62)]';
+    case 'frame_royal_crown':
+      return 'ring-2 ring-[#FDE047]/80 shadow-[0_0_18px_rgba(245,183,49,0.5)]';
+    case 'frame_phoenix_ember':
+      return 'ring-2 ring-[#FB923C]/85 shadow-[0_0_18px_rgba(249,115,22,0.52)]';
+    case 'frame_celestial_lotus':
+      return 'ring-2 ring-[#F9A8D4]/85 shadow-[0_0_16px_rgba(244,114,182,0.48)]';
+    case 'frame_frost_dragon':
+      return 'ring-2 ring-[#7DD3FC]/85 shadow-[0_0_18px_rgba(56,189,248,0.52)]';
+    case 'frame_emerald_jade':
+      return 'ring-2 ring-[#34D399]/80 shadow-[0_0_16px_rgba(16,185,129,0.48)]';
+    case 'frame_nebula_aurora':
+      return 'ring-2 ring-[#C084FC]/85 shadow-[0_0_18px_rgba(168,85,247,0.52)]';
     case 'frame_emerald':
       return 'ring-2 ring-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]';
     case 'frame_gold':

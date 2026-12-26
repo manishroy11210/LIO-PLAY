@@ -17,9 +17,11 @@ import {
   type UserExtras,
   type UserInventoryItem,
 } from '../lib/shopCatalog';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './AvatarFrameOverlay';
 
 interface InventoryViewProps {
   extras: UserExtras;
+  avatarUrl?: string;
   onBack: () => void;
   onOpenShop: () => void;
   onEquipItem: (item: ShopItem) => void;
@@ -39,6 +41,7 @@ const CATEGORY_LABELS: Record<UserInventoryItem['category'], string> = {
 
 export function InventoryView({
   extras,
+  avatarUrl,
   onBack,
   onOpenShop,
   onEquipItem,
@@ -256,22 +259,43 @@ export function InventoryView({
                 className="rounded-2xl bg-[#24191F] border border-white/8 p-4 flex flex-col justify-between gap-3"
               >
                 <div className="flex flex-col items-center gap-2 text-center">
-                  <div
-                    className="w-14 h-14 rounded-2xl flex items-center justify-center ring-1 ring-white/25"
-                    style={{
-                      background: `linear-gradient(135deg, ${item.accentFrom}, ${item.accentTo})`,
-                    }}
-                  >
-                    {item.category === 'decorations' ? (
-                      <Crown className="w-7 h-7 text-white" />
-                    ) : item.category === 'relationship' ? (
-                      <Gem className="w-7 h-7 text-white" />
-                    ) : item.category === 'voiceroom' ? (
-                      <Radio className="w-7 h-7 text-white" />
-                    ) : (
-                      <Sparkles className="w-7 h-7 text-white" />
-                    )}
-                  </div>
+                  {item.frameImage ? (
+                    <div className="relative w-18 h-18 flex items-center justify-center my-1">
+                      <div
+                        className="w-full h-full rounded-full overflow-hidden bg-[#1D1420] flex items-center justify-center"
+                        style={getFrameAvatarInsetStyle(item.id)}
+                      >
+                        {extras.customAvatarUrl || avatarUrl ? (
+                          <img
+                            src={extras.customAvatarUrl || avatarUrl}
+                            alt={item.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Crown className="w-6 h-6 text-[#FFE6A3]" />
+                        )}
+                      </div>
+                      <AvatarFrameOverlay frameId={item.id} variant="preview" />
+                    </div>
+                  ) : (
+                    <div
+                      className="w-14 h-14 rounded-2xl flex items-center justify-center ring-1 ring-white/25"
+                      style={{
+                        background: `linear-gradient(135deg, ${item.accentFrom}, ${item.accentTo})`,
+                      }}
+                    >
+                      {item.category === 'decorations' ? (
+                        <Crown className="w-7 h-7 text-white" />
+                      ) : item.category === 'relationship' ? (
+                        <Gem className="w-7 h-7 text-white" />
+                      ) : item.category === 'voiceroom' ? (
+                        <Radio className="w-7 h-7 text-white" />
+                      ) : (
+                        <Sparkles className="w-7 h-7 text-white" />
+                      )}
+                    </div>
+                  )}
                   <p className="text-sm font-semibold text-[#F7F5F0] truncate max-w-full">
                     {item.name}
                   </p>

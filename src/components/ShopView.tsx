@@ -32,6 +32,7 @@ import {
 } from '../lib/shopCatalog';
 import type { UserAccount } from '../types';
 import { LioCoinIcon } from './LioCoinIcon';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './AvatarFrameOverlay';
 
 interface ShopViewProps {
   user: UserAccount | null;
@@ -415,19 +416,49 @@ export function ShopView({
                   <div
                     className="relative aspect-square rounded-2xl flex items-center justify-center overflow-hidden"
                     style={{
-                      background: `linear-gradient(135deg, ${item.accentFrom}33, ${item.accentTo}66)`,
+                      background: item.frameImage
+                        ? `radial-gradient(circle at 50% 48%, ${item.accentFrom}55, #140D16 74%)`
+                        : `linear-gradient(135deg, ${item.accentFrom}33, ${item.accentTo}66)`,
                     }}
                   >
-                    <div
-                      className="w-16 h-16 rounded-full flex items-center justify-center shadow-lg ring-2 ring-white/25"
-                      style={{
-                        background: `linear-gradient(135deg, ${item.accentFrom}, ${item.accentTo})`,
-                      }}
-                    >
-                      {renderShopIcon(item.iconKey)}
-                    </div>
+                    {item.frameImage ? (
+                      <div className="relative w-20 h-20 sm:w-[88px] sm:h-[88px] flex items-center justify-center">
+                        <div
+                          className="w-full h-full rounded-full overflow-hidden bg-[#241925] flex items-center justify-center shadow-lg"
+                          style={getFrameAvatarInsetStyle(item.id)}
+                        >
+                          {extras.customAvatarUrl || user?.photoURL ? (
+                            <img
+                              src={extras.customAvatarUrl || user?.photoURL}
+                              alt={item.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div
+                              className="w-full h-full flex items-center justify-center"
+                              style={{
+                                background: `linear-gradient(135deg, ${item.accentFrom}, ${item.accentTo})`,
+                              }}
+                            >
+                              {renderShopIcon(item.iconKey)}
+                            </div>
+                          )}
+                        </div>
+                        <AvatarFrameOverlay frameId={item.id} variant="preview" />
+                      </div>
+                    ) : (
+                      <div
+                        className="w-16 h-16 rounded-full flex items-center justify-center shadow-lg ring-2 ring-white/25"
+                        style={{
+                          background: `linear-gradient(135deg, ${item.accentFrom}, ${item.accentTo})`,
+                        }}
+                      >
+                        {renderShopIcon(item.iconKey)}
+                      </div>
+                    )}
                     {item.tag && (
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/55 text-[#FFE6A3] text-[10px] font-semibold">
+                      <span className="absolute top-2 left-2 z-30 px-2 py-0.5 rounded-md bg-black/60 text-[#FFE6A3] text-[10px] font-semibold">
                         {item.tag}
                       </span>
                     )}

@@ -1057,6 +1057,280 @@
   animation: vip-name-shimmer 1.85s linear infinite, vip-name-glow-red-gold 1.65s ease-in-out infinite;
 }
 
+/* === 3D Animated Avatar Frames (Lio King Video Match) === */
+@keyframes frame-3d-tilt-royal {
+  0% {
+    transform: translate3d(0, 0, 0) perspective(560px) rotateX(0deg) rotateY(-8deg) scale(1);
+  }
+  25% {
+    transform: translate3d(0, -1.5%, 0) perspective(560px) rotateX(5deg) rotateY(0deg) scale(1.03);
+  }
+  50% {
+    transform: translate3d(0, 0, 0) perspective(560px) rotateX(0deg) rotateY(8deg) scale(1.01);
+  }
+  75% {
+    transform: translate3d(0, -1%, 0) perspective(560px) rotateX(-5deg) rotateY(0deg) scale(1.03);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) perspective(560px) rotateX(0deg) rotateY(-8deg) scale(1);
+  }
+}
+
+@keyframes frame-3d-tilt-compact {
+  0% {
+    transform: translate3d(0, 0, 0) perspective(480px) rotateX(0deg) rotateY(-5deg) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -1%, 0) perspective(480px) rotateX(3deg) rotateY(5deg) scale(1.025);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) perspective(480px) rotateX(0deg) rotateY(-5deg) scale(1);
+  }
+}
+
+@keyframes frame-3d-aura-spin {
+  0% {
+    transform: rotate(0deg) scale(0.96);
+    opacity: 0.72;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(360deg) scale(0.96);
+    opacity: 0.72;
+  }
+}
+
+@keyframes frame-3d-sheen-sweep {
+  0% {
+    transform: translate3d(-120%, -10%, 0) rotate(24deg);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.92;
+  }
+  42% {
+    transform: translate3d(135%, 10%, 0) rotate(24deg);
+    opacity: 0.9;
+  }
+  52%, 100% {
+    transform: translate3d(135%, 10%, 0) rotate(24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes frame-3d-sparkle-pop {
+  0%, 100% {
+    opacity: 0;
+    transform: scale(0.25) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.18) rotate(32deg);
+  }
+  55% {
+    opacity: 0.7;
+    transform: scale(0.85) rotate(60deg);
+  }
+  80% {
+    opacity: 0;
+    transform: scale(0.2) rotate(90deg);
+  }
+}
+
+@keyframes frame-3d-ember-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.5);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(var(--ember-x, 4px), -8px, 0) scale(1.1);
+  }
+  80% {
+    opacity: 0.65;
+    transform: translate3d(calc(var(--ember-x, 4px) * -0.6), -24px, 0) scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--ember-x, 4px), -34px, 0) scale(0.25);
+  }
+}
+
+@keyframes frame-3d-glow-breathe {
+  0%, 100% {
+    filter: drop-shadow(0 2px 6px var(--frame-glow, rgba(245, 183, 49, 0.45))) brightness(1);
+  }
+  50% {
+    filter: drop-shadow(0 0 12px var(--frame-glow, rgba(245, 183, 49, 0.78))) brightness(1.14);
+  }
+}
+
+.animate-frame-3d-tilt {
+  animation: frame-3d-tilt-royal 6.2s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.animate-frame-3d-tilt-compact {
+  animation: frame-3d-tilt-compact 6s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.animate-frame-3d-aura {
+  animation: frame-3d-aura-spin 7.5s linear infinite;
+  will-change: transform, opacity;
+}
+
+.animate-frame-3d-sheen {
+  animation: frame-3d-sheen-sweep 3.8s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-frame-3d-sparkle {
+  animation: frame-3d-sparkle-pop 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-frame-3d-ember {
+  animation: frame-3d-ember-rise 3.2s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-frame-3d-glow {
+  animation: frame-3d-glow-breathe 3.4s ease-in-out infinite;
+  will-change: filter;
+}
+
+@keyframes frame-smooth-tilt {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) perspective(680px) rotateX(1deg) rotateY(-2.5deg) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -0.6%, 0) perspective(680px) rotateX(-1deg) rotateY(2.5deg) scale(1.018);
+  }
+}
+
+@keyframes frame-smooth-glow {
+  0%, 100% {
+    filter: drop-shadow(0 2px 5px var(--frame-glow, rgba(16, 185, 129, 0.42))) brightness(1);
+  }
+  50% {
+    filter: drop-shadow(0 0 11px var(--frame-glow, rgba(16, 185, 129, 0.68))) brightness(1.07);
+  }
+}
+
+@keyframes frame-smooth-sheen {
+  0% {
+    transform: translate3d(-125%, -10%, 0) rotate(24deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.46;
+  }
+  48% {
+    transform: translate3d(135%, 10%, 0) rotate(24deg);
+    opacity: 0.44;
+  }
+  58%, 100% {
+    transform: translate3d(135%, 10%, 0) rotate(24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes frame-smooth-aura {
+  0%, 100% {
+    transform: rotate(0deg) scale(0.97);
+    opacity: 0.48;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.03);
+    opacity: 0.72;
+  }
+}
+
+.animate-frame-smooth-tilt {
+  animation: frame-smooth-tilt 5.6s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.animate-frame-smooth-glow {
+  animation: frame-smooth-glow 3.6s ease-in-out infinite;
+  will-change: filter;
+}
+
+.animate-frame-smooth-sheen {
+  animation: frame-smooth-sheen 4.2s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-frame-smooth-aura {
+  animation: frame-smooth-aura 8.5s linear infinite;
+  will-change: transform, opacity;
+}
+
+/* Winged 3D Hover + Slow Smooth Wing Beats */
+@keyframes frame-wing-left-flap {
+  0%, 100% {
+    transform: perspective(540px) translate3d(0, 0, 0) rotateZ(0deg) rotateY(0deg) scale(1);
+  }
+  38% {
+    transform: perspective(540px) translate3d(-0.8%, -1.2%, 6px) rotateZ(11deg) rotateY(22deg) scale(1.045, 1.02);
+  }
+  74% {
+    transform: perspective(540px) translate3d(0.4%, 0.6%, -3px) rotateZ(-8deg) rotateY(-15deg) scale(0.93, 1.02);
+  }
+}
+
+@keyframes frame-wing-right-flap {
+  0%, 100% {
+    transform: perspective(540px) translate3d(0, 0, 0) rotateZ(0deg) rotateY(0deg) scale(1);
+  }
+  38% {
+    transform: perspective(540px) translate3d(0.8%, -1.2%, 6px) rotateZ(-11deg) rotateY(-22deg) scale(1.045, 1.02);
+  }
+  74% {
+    transform: perspective(540px) translate3d(-0.4%, 0.6%, -3px) rotateZ(8deg) rotateY(15deg) scale(0.93, 1.02);
+  }
+}
+
+@keyframes frame-winged-glide {
+  0%, 100% {
+    transform: translate3d(-0.7%, 0.3%, 0) perspective(640px) rotateX(1.5deg) rotateY(-4deg) rotateZ(-0.6deg) scale(1);
+  }
+  25% {
+    transform: translate3d(0%, -1.5%, 0) perspective(640px) rotateX(3deg) rotateY(0deg) rotateZ(0.4deg) scale(1.02);
+  }
+  50% {
+    transform: translate3d(0.7%, 0.2%, 0) perspective(640px) rotateX(-1.5deg) rotateY(4deg) rotateZ(0.6deg) scale(1.005);
+  }
+  75% {
+    transform: translate3d(0%, -1.2%, 0) perspective(640px) rotateX(-3deg) rotateY(0deg) rotateZ(-0.4deg) scale(1.02);
+  }
+}
+
+.animate-frame-wing-left {
+  animation: frame-wing-left-flap 3.6s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.animate-frame-wing-right {
+  animation: frame-wing-right-flap 3.6s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.animate-frame-winged-glide {
+  animation: frame-winged-glide 6.8s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-gift-float,
   .animate-speaking-ripple,
@@ -1112,7 +1386,21 @@
   .vip-name-gold-profile,
   .vip-name-gold-room,
   .vip-name-redgold-profile,
-  .vip-name-redgold-room {
+  .vip-name-redgold-room,
+  .animate-frame-3d-tilt,
+  .animate-frame-3d-tilt-compact,
+  .animate-frame-3d-aura,
+  .animate-frame-3d-sheen,
+  .animate-frame-3d-sparkle,
+  .animate-frame-3d-ember,
+  .animate-frame-3d-glow,
+  .animate-frame-smooth-tilt,
+  .animate-frame-smooth-glow,
+  .animate-frame-smooth-sheen,
+  .animate-frame-smooth-aura,
+  .animate-frame-wing-left,
+  .animate-frame-wing-right,
+  .animate-frame-winged-glide {
     animation: none;
   }
 }

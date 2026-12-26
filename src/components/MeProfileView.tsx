@@ -26,11 +26,13 @@ import { format10DigitId, getCharmTierInfo } from '../lib/catalog';
 import { CharmLevelPill } from './CharmBadge';
 import {
   getEffectiveVipLevel,
+  getFrameImageUrl,
   getFrameRingClass,
   loadUserBffBonds,
   updateBffBondMotto,
   type UserExtras,
 } from '../lib/shopCatalog';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './AvatarFrameOverlay';
 import type { SocialStoreData } from '../lib/socialStore';
 import type { BffTagBond, GiftRecord, PublicProfile, UserAccount, VoiceRoom } from '../types';
 import { BffSpaceModal } from './BffSpaceModal';
@@ -287,19 +289,27 @@ export function MeProfileView({
           </>
         )}
         <div className="relative z-10 flex items-center gap-4 min-w-0">
-          <div className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full overflow-hidden ${frameClass} bg-[#3A2B31] flex items-center justify-center shrink-0`}>
-            {extras.customAvatarUrl || user.photoURL ? (
-              <img
-                src={extras.customAvatarUrl || user.photoURL}
-                alt={user.displayName}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <span className="font-display text-2xl font-bold text-[#F7F5F0]">
-                {user.displayName.charAt(0).toUpperCase()}
-              </span>
-            )}
+          <div className="relative w-16 h-16 sm:w-18 sm:h-18 shrink-0 flex items-center justify-center">
+            <div
+              className={`w-full h-full rounded-full overflow-hidden ${
+                getFrameImageUrl(extras.equippedFrameId) ? '' : frameClass
+              } bg-[#3A2B31] flex items-center justify-center`}
+              style={getFrameAvatarInsetStyle(extras.equippedFrameId)}
+            >
+              {extras.customAvatarUrl || user.photoURL ? (
+                <img
+                  src={extras.customAvatarUrl || user.photoURL}
+                  alt={user.displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="font-display text-2xl font-bold text-[#F7F5F0]">
+                  {user.displayName.charAt(0).toUpperCase()}
+                </span>
+              )}
+            </div>
+            <AvatarFrameOverlay frameId={extras.equippedFrameId} />
           </div>
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2 flex-wrap">

@@ -34,7 +34,13 @@ import {
   fetchPublicUserGiftsReceived,
   subscribeToPublicProfile,
 } from '../lib/firestoreService';
-import { getEffectiveVipLevel, getFrameRingClass, getShopTitleLabel } from '../lib/shopCatalog';
+import {
+  getEffectiveVipLevel,
+  getFrameImageUrl,
+  getFrameRingClass,
+  getShopTitleLabel,
+} from '../lib/shopCatalog';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './AvatarFrameOverlay';
 import {
   fetchFriendConnections,
   getRelationshipWithUser,
@@ -575,17 +581,23 @@ export function RoomMemberProfileModal({
                 <div className="relative -mt-6 rounded-t-[26px] bg-white px-4 pt-2 pb-6 space-y-5">
                   {/* 1. Avatar + Name + Region */}
                   <div className="flex items-end gap-3 -mt-11">
-                    <div
-                      className={`w-[82px] h-[82px] rounded-full overflow-hidden bg-white shadow-md shrink-0 ${
-                        frameRingCls || 'ring-4 ring-white'
-                      }`}
-                    >
-                      <img
-                        src={avatar}
-                        alt={name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                    <div className="relative w-[82px] h-[82px] shrink-0 flex items-center justify-center">
+                      <div
+                        className={`w-full h-full rounded-full overflow-hidden bg-white shadow-md ${
+                          getFrameImageUrl(resolvedProfile?.equippedFrameId)
+                            ? ''
+                            : frameRingCls || 'ring-4 ring-white'
+                        }`}
+                        style={getFrameAvatarInsetStyle(resolvedProfile?.equippedFrameId)}
+                      >
+                        <img
+                          src={avatar}
+                          alt={name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <AvatarFrameOverlay frameId={resolvedProfile?.equippedFrameId} />
                     </div>
                     <div className="min-w-0 pb-1 space-y-0.5 flex-1">
                       <h2 className={`text-[20px] font-extrabold leading-tight truncate ${getVipNameClass(effectiveVipLevel, 'profile')}`}>
@@ -1481,16 +1493,24 @@ export function RoomMemberProfileModal({
           type="button"
           onClick={handleOpenMainProfile}
           aria-label={`Open ${name}'s main profile`}
-          className={`absolute -top-11 left-1/2 -translate-x-1/2 w-[88px] h-[88px] rounded-full p-1 shadow-xl cursor-pointer hover:scale-105 transition-transform ${
-            frameRingCls ? `bg-white ${frameRingCls}` : 'bg-gradient-to-br from-[#FDE68A] via-[#F59E0B] to-[#FBBF24]'
+          className={`absolute -top-11 left-1/2 -translate-x-1/2 w-[88px] h-[88px] rounded-full cursor-pointer hover:scale-105 transition-transform flex items-center justify-center ${
+            getFrameImageUrl(resolvedProfile?.equippedFrameId)
+              ? ''
+              : frameRingCls
+                ? `p-1 shadow-xl bg-white ${frameRingCls}`
+                : 'p-1 shadow-xl bg-gradient-to-br from-[#FDE68A] via-[#F59E0B] to-[#FBBF24]'
           }`}
         >
           <img
             src={avatar || COVER_IMAGES.lounge}
             alt={name}
             referrerPolicy="no-referrer"
-            className="w-full h-full rounded-full object-cover ring-2 ring-white"
+            style={getFrameAvatarInsetStyle(resolvedProfile?.equippedFrameId)}
+            className={`w-full h-full rounded-full object-cover ${
+              getFrameImageUrl(resolvedProfile?.equippedFrameId) ? 'shadow-md' : 'ring-2 ring-white'
+            }`}
           />
+          <AvatarFrameOverlay frameId={resolvedProfile?.equippedFrameId} />
         </button>
 
         <div className="absolute top-3.5 right-3.5 flex items-center gap-1">

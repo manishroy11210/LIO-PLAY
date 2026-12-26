@@ -9,7 +9,14 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { getEffectiveVipLevel, getFrameRingClass, getVipLevel, type UserExtras } from '../lib/shopCatalog';
+import {
+  getEffectiveVipLevel,
+  getFrameImageUrl,
+  getFrameRingClass,
+  getVipLevel,
+  type UserExtras,
+} from '../lib/shopCatalog';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './AvatarFrameOverlay';
 import {
   getAllRankedFamilies,
   getMyFamilyWeeklyRank,
@@ -610,27 +617,39 @@ function PodiumRibbonCard({
             ) : (
               <div className="relative z-10 flex flex-col items-center">
                 <div
-                  style={{ boxShadow: entry ? colors.glow : undefined }}
-                  className={`${isFirst ? 'w-[66px] h-[66px] sm:w-[76px] sm:h-[76px]' : 'w-[56px] h-[56px] sm:w-[66px] sm:h-[66px]'} rounded-full overflow-hidden ${
-                    entry?.equippedFrameId
-                      ? getFrameRingClass(entry.equippedFrameId)
-                      : `ring-[2.5px] ${colors.ring}`
-                  } bg-[#120A1E]/90 flex items-center justify-center`}
+                  className={`relative ${
+                    isFirst ? 'w-[66px] h-[66px] sm:w-[76px] sm:h-[76px]' : 'w-[56px] h-[56px] sm:w-[66px] sm:h-[66px]'
+                  } flex items-center justify-center`}
                 >
-                  {entry?.photoURL ? (
-                    <img
-                      src={entry.photoURL}
-                      alt={entry.name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : entry ? (
-                    <span className="font-display text-lg font-extrabold text-[#FFE8A6]">
-                      {entry.name.charAt(0).toUpperCase()}
-                    </span>
-                  ) : (
-                    <Plus className="w-5 h-5 text-white/40" />
-                  )}
+                  <div
+                    style={{
+                      boxShadow: entry && !getFrameImageUrl(entry.equippedFrameId) ? colors.glow : undefined,
+                      ...getFrameAvatarInsetStyle(entry?.equippedFrameId),
+                    }}
+                    className={`w-full h-full rounded-full overflow-hidden ${
+                      entry?.equippedFrameId
+                        ? getFrameImageUrl(entry.equippedFrameId)
+                          ? ''
+                          : getFrameRingClass(entry.equippedFrameId)
+                        : `ring-[2.5px] ${colors.ring}`
+                    } bg-[#120A1E]/90 flex items-center justify-center`}
+                  >
+                    {entry?.photoURL ? (
+                      <img
+                        src={entry.photoURL}
+                        alt={entry.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : entry ? (
+                      <span className="font-display text-lg font-extrabold text-[#FFE8A6]">
+                        {entry.name.charAt(0).toUpperCase()}
+                      </span>
+                    ) : (
+                      <Plus className="w-5 h-5 text-white/40" />
+                    )}
+                  </div>
+                  <AvatarFrameOverlay frameId={entry?.equippedFrameId} variant="compact" />
                 </div>
                 {category === 'room' && entry && (
                   <div className="-mt-3.5 relative z-20">
@@ -1673,30 +1692,36 @@ export function RankingView({
                             </div>
                           </div>
                         ) : (
-                          <div
-                            className={`relative w-12 h-12 sm:w-13 sm:h-13 rounded-full overflow-hidden shrink-0 flex items-center justify-center bg-[#120A1E]/70 ${
-                              item.equippedFrameId
-                                ? getFrameRingClass(item.equippedFrameId)
-                                : item.photoURL
-                                  ? getListRingClass(category, idx)
-                                  : 'ring-1 ring-[#FDE68A]/45'
-                            }`}
-                          >
-                            {item.photoURL ? (
-                              <img
-                                src={item.photoURL}
-                                alt={item.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <Plus className="w-5 h-5 text-white/45" />
-                            )}
-                            {item.isLocked && (
-                              <span className="absolute inset-0 bg-black/45 flex items-center justify-center">
-                                <Lock className="w-4 h-4 text-white/90" />
-                              </span>
-                            )}
+                          <div className="relative w-12 h-12 sm:w-13 sm:h-13 shrink-0 flex items-center justify-center">
+                            <div
+                              className={`relative w-full h-full rounded-full overflow-hidden flex items-center justify-center bg-[#120A1E]/70 ${
+                                item.equippedFrameId
+                                  ? getFrameImageUrl(item.equippedFrameId)
+                                    ? ''
+                                    : getFrameRingClass(item.equippedFrameId)
+                                  : item.photoURL
+                                    ? getListRingClass(category, idx)
+                                    : 'ring-1 ring-[#FDE68A]/45'
+                              }`}
+                              style={getFrameAvatarInsetStyle(item.equippedFrameId)}
+                            >
+                              {item.photoURL ? (
+                                <img
+                                  src={item.photoURL}
+                                  alt={item.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Plus className="w-5 h-5 text-white/45" />
+                              )}
+                              {item.isLocked && (
+                                <span className="absolute inset-0 bg-black/45 flex items-center justify-center">
+                                  <Lock className="w-4 h-4 text-white/90" />
+                                </span>
+                              )}
+                            </div>
+                            <AvatarFrameOverlay frameId={item.equippedFrameId} variant="compact" />
                           </div>
                         )}
 

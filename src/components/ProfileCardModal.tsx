@@ -37,10 +37,12 @@ import { getCountryFlag, WORLD_COUNTRIES } from '../lib/countries';
 import { compressAvatarForCloud, compressImageFile } from '../lib/imagePicker';
 import {
   getEffectiveVipLevel,
+  getFrameImageUrl,
   getFrameRingClass,
   loadUserBffBonds,
   type UserExtras,
 } from '../lib/shopCatalog';
+import { AvatarFrameOverlay, getFrameAvatarInsetStyle } from './AvatarFrameOverlay';
 import type { MomentPost, ProfileExtendedMeta, SocialStoreData } from '../lib/socialStore';
 import type {
   BffTagBond,
@@ -471,9 +473,12 @@ export function ProfileCardModal({
               <div className="relative -mt-6 rounded-t-[26px] bg-white px-4 pt-2 pb-6 space-y-5">
                 {/* 1. Avatar + Name + Country */}
                 <div className="flex items-end gap-3 -mt-11">
-                  <label className="relative shrink-0 cursor-pointer group">
+                  <label className="relative w-[82px] h-[82px] shrink-0 cursor-pointer group flex items-center justify-center">
                     <div
-                      className={`w-[82px] h-[82px] rounded-full overflow-hidden bg-white ring-4 ring-white shadow-md ${frameClass}`}
+                      className={`w-full h-full rounded-full overflow-hidden bg-white shadow-md ${
+                        getFrameImageUrl(extras.equippedFrameId) ? '' : `ring-4 ring-white ${frameClass}`
+                      }`}
+                      style={getFrameAvatarInsetStyle(extras.equippedFrameId)}
                     >
                       <img
                         src={effectiveAvatar}
@@ -482,7 +487,8 @@ export function ProfileCardModal({
                         className="w-full h-full object-cover"
                       />
                     </div>
-                    <span className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-white text-[#64748B] shadow flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                    <AvatarFrameOverlay frameId={extras.equippedFrameId} />
+                    <span className="absolute bottom-0 right-0 z-30 w-6 h-6 rounded-full bg-white text-[#64748B] shadow flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                       <Camera className="w-3.5 h-3.5" />
                     </span>
                     <input
@@ -1016,13 +1022,21 @@ export function ProfileCardModal({
 
               {/* Preview Card */}
               <div className="rounded-2xl bg-[#FAFBFD] border border-[#EEF0F4] p-3.5 flex items-center gap-3.5">
-                <div className={`w-14 h-14 rounded-full overflow-hidden bg-white shadow-xs shrink-0 ${frameClass}`}>
-                  <img
-                    src={effectiveAvatar}
-                    alt={user.displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+                <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                  <div
+                    className={`w-full h-full rounded-full overflow-hidden bg-white shadow-xs ${
+                      getFrameImageUrl(extras.equippedFrameId) ? '' : frameClass
+                    }`}
+                    style={getFrameAvatarInsetStyle(extras.equippedFrameId)}
+                  >
+                    <img
+                      src={effectiveAvatar}
+                      alt={user.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <AvatarFrameOverlay frameId={extras.equippedFrameId} variant="compact" />
                 </div>
                 <div className="min-w-0">
                   <p className={`text-[16px] font-extrabold truncate ${getVipNameClass(vipLevel, 'profile')}`}>
