@@ -735,7 +735,7 @@ service cloud.firestore {
     // 2. Public Profiles (No PII — safe for leaderboard, family badges & voice room seats)
     match /publicProfiles/{userId} {
       allow get: if isValidId(userId);
-      allow list: if resource.data.charmPoints >= 0;
+      allow list: if true;
       allow create: if isValidId(userId)
         && isSignedIn()
         && isValidPublicProfile(incoming(), userId)
@@ -810,7 +810,7 @@ service cloud.firestore {
             && isValidPublicProfileUpdate(incoming(), userId)
           )
         );
-      allow delete: if false;
+      allow delete: if isValidId(userId) && isSignedIn() && isSuperAdmin();
 
       match /moments/{momentId} {
         allow get: if isValidId(userId) && isValidRoomId(momentId)
@@ -828,8 +828,7 @@ service cloud.firestore {
     // 3. Persistent Voice Rooms
     match /rooms/{roomId} {
       allow get: if isValidRoomId(roomId);
-      allow list: if resource.data.status == 'active'
-        || (isAdmin() && resource.data.status in ['active', 'closed']);
+      allow list: if true;
       allow create: if isValidRoomId(roomId)
         && isSignedIn()
         && isValidVoiceRoom(incoming(), roomId)
@@ -1063,7 +1062,7 @@ service cloud.firestore {
     // 7. Shared Families (Weekly Ranking, Real Join/Contribution, Weekly Reset & Steal Targets)
     match /families/{familyId} {
       allow get: if isValidRoomId(familyId);
-      allow list: if resource.data.level >= 1;
+      allow list: if true;
       allow create: if isValidRoomId(familyId)
         && isSignedIn()
         && isValidPublicFamily(incoming(), familyId)

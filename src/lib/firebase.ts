@@ -1,4 +1,4 @@
-import { initializeApp } from '@firebase/app';
+import { getApp, getApps, initializeApp, type FirebaseApp } from '@firebase/app';
 import {
   FacebookAuthProvider,
   getAuth,
@@ -11,26 +11,44 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  terminate,
   type Firestore,
   type Unsubscribe,
 } from '@firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { reportClientConnectionError } from './clientMonitor';
 
-const app = initializeApp(firebaseConfig);
+type FirebaseSingletonCache = {
+  app?: FirebaseApp;
+  db?: Firestore;
+  recoveryInstalled?: boolean;
+};
+
+const globalCache = (globalThis as unknown as { __lioFirebaseCache?: FirebaseSingletonCache })
+  .__lioFirebaseCache ??
+  ((globalThis as unknown as { __lioFirebaseCache: FirebaseSingletonCache }).__lioFirebaseCache = {});
+
+const app: FirebaseApp =
+  globalCache.app ?? (getApps().length > 0 ? getApp() : initializeApp(firebaseConfig));
+globalCache.app = app;
 
 function createFirestoreInstance(): Firestore {
+  if (globalCache.db) return globalCache.db;
   try {
-    return initializeFirestore(
+    globalCache.db = initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        // Reverse-proxy iframes (Cloud Run / AI Studio) can drop or reorder WebChannel
+        // Watch acks, triggering Firestore TargetState (ca9) assertion failures.
+        // Force HTTP long-polling and avoid multi-tab persistence lock races.
+        experimentalForceLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId,
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    globalCache.db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
+  return globalCache.db;
 }
 
 export const db = createFirestoreInstance();
@@ -40,15 +58,72 @@ export const facebookProvider = new FacebookAuthProvider();
 export const twitterProvider = new TwitterAuthProvider();
 
 let lastWakeAt = 0;
+let firestoreCorrupted = false;
 const reconnectHandlers = new Set<() => void>();
 
-export function wakeFirestoreNetwork(): void {
-  const now = Date.now();
-  if (now - lastWakeAt < 1500) return;
-  lastWakeAt = now;
-  enableNetwork(db).catch(() => {
-    // Ignore transient network wake failures
+function installFirestoreAssertionRecovery(): void {
+  if (typeof window === 'undefined' || globalCache.recoveryInstalled) return;
+  globalCache.recoveryInstalled = true;
+
+  const maybeRecoverFromAssertion = (rawMessage: string) => {
+    if (firestoreCorrupted) return;
+    if (
+      !rawMessage.includes('INTERNAL ASSERTION FAILED') ||
+      (!rawMessage.includes('ID: ca9') && !rawMessage.includes('ID: b815'))
+    ) {
+      return;
+    }
+    firestoreCorrupted = true;
+    reportClientConnectionError({
+      source: 'firestore',
+      code: 'internal_assertion',
+      message: rawMessage.slice(0, 240),
+    });
+    void terminate(db).catch(() => {});
+    try {
+      const key = 'lio_fs_assertion_recover_at';
+      const now = Date.now();
+      const prev = Number(sessionStorage.getItem(key) || 0);
+      if (!Number.isFinite(prev) || now - prev > 30000) {
+        sessionStorage.setItem(key, String(now));
+        window.setTimeout(() => {
+          window.location.reload();
+        }, 150);
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  };
+
+  window.addEventListener('error', (event) => {
+    const msg =
+      (event.error instanceof Error ? event.error.message : '') || String(event.message || '');
+    if (msg) maybeRecoverFromAssertion(msg);
   });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason;
+    const msg = reason instanceof Error ? reason.message : String(reason || '');
+    if (msg) maybeRecoverFromAssertion(msg);
+  });
+}
+
+installFirestoreAssertionRecovery();
+
+export function wakeFirestoreNetwork(options?: { forceEnableNetwork?: boolean }): void {
+  if (firestoreCorrupted) return;
+  const now = Date.now();
+  if (now - lastWakeAt < 5000) return;
+  lastWakeAt = now;
+
+  // Only call enableNetwork when recovering from offline/sleep; calling it unconditionally
+  // on tab focus restarts active Watch streams mid-flight and can desync Watch TargetState.
+  if (options?.forceEnableNetwork) {
+    enableNetwork(db).catch(() => {
+      // Ignore transient network wake failures
+    });
+  }
+
   for (const fn of reconnectHandlers) {
     try {
       fn();
@@ -66,29 +141,44 @@ export function resilientOnSnapshot(
   let active = true;
   let innerUnsub: Unsubscribe | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attachTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
 
-  const clearRetry = () => {
+  const clearTimers = () => {
     if (retryTimer !== null) {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
-  };
-
-  const detach = () => {
-    clearRetry();
-    if (innerUnsub) {
-      try {
-        innerUnsub();
-      } catch {
-        // Ignore unsubscribe error
-      }
-      innerUnsub = null;
+    if (attachTimer !== null) {
+      clearTimeout(attachTimer);
+      attachTimer = null;
     }
   };
 
+  const detach = () => {
+    clearTimers();
+    if (innerUnsub) {
+      const unsub = innerUnsub;
+      innerUnsub = null;
+      try {
+        unsub();
+      } catch {
+        // Ignore unsubscribe error
+      }
+    }
+  };
+
+  const scheduleReconnect = (delayMs: number) => {
+    if (!active || firestoreCorrupted) return;
+    if (retryTimer !== null) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      connect();
+    }, delayMs);
+  };
+
   const connect = () => {
-    if (!active) return;
+    if (!active || firestoreCorrupted) return;
     detach();
     let failed = false;
     try {
@@ -110,12 +200,12 @@ export function resilientOnSnapshot(
           });
           onError?.(err);
           detach();
-          if (isPermissionDenied && attempt >= 2) {
+          if (isPermissionDenied && attempt >= 1) {
             return;
           }
-          const delay = Math.min(20000, 1500 * Math.pow(2, Math.min(attempt, 4)));
+          const delay = Math.min(30000, 4000 * Math.pow(2, Math.min(attempt, 3)));
           attempt += 1;
-          retryTimer = setTimeout(connect, delay);
+          scheduleReconnect(delay);
         },
       );
     } catch (err) {
@@ -131,20 +221,25 @@ export function resilientOnSnapshot(
         message: `${label}: ${error.message}`,
       });
       onError?.(error);
-      if (isPermissionDenied && attempt >= 2) {
+      if (isPermissionDenied && attempt >= 1) {
         return;
       }
-      const delay = Math.min(20000, 1500 * Math.pow(2, Math.min(attempt, 4)));
+      const delay = Math.min(30000, 4000 * Math.pow(2, Math.min(attempt, 3)));
       attempt += 1;
-      retryTimer = setTimeout(connect, delay);
+      scheduleReconnect(delay);
     }
   };
 
   const handleReconnect = () => {
-    if (!active) return;
-    if (!innerUnsub || retryTimer !== null) {
+    if (!active || firestoreCorrupted) return;
+    if (!innerUnsub && retryTimer !== null && attachTimer === null) {
       attempt = 0;
-      connect();
+      clearTimers();
+      // Slight stagger so simultaneous listener recoveries don't spike Watch target allocation
+      attachTimer = setTimeout(() => {
+        attachTimer = null;
+        connect();
+      }, 150);
     }
   };
 

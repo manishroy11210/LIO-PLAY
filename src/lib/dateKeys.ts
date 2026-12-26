@@ -49,6 +49,34 @@ export function getPreviousWeekKey(date = new Date()): string {
   return getCurrentWeekKey(new Date(date.getTime() - 7 * 86400000));
 }
 
+/**
+ * Returns compact time remaining until Sunday 12:00 AM -> Monday 00:00 IST rollover
+ * (e.g. "2d 9h", "5h 12m", "< 1m").
+ */
+export function getTimeUntilMondayMidnightLabel(date = new Date()): string {
+  const shifted = getAppShiftedDate(date, 0);
+  const dayOfWeek = shifted.getUTCDay(); // 0 = Sun, 1 = Mon, ...
+  const daysUntilMon = dayOfWeek === 0 ? 1 : 8 - dayOfWeek;
+  const nextMonShiftedMs = Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate() + daysUntilMon,
+    0,
+    0,
+    0,
+    0,
+  );
+  const diffMs = Math.max(0, nextMonShiftedMs - shifted.getTime());
+  const totalMinutes = Math.floor(diffMs / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  if (mins > 0) return `${mins}m`;
+  return '< 1m';
+}
+
 export function formatShortDayMonth(dateKeyOrOffset: string | number): string {
   if (typeof dateKeyOrOffset === 'number') {
     const dt = getAppShiftedDate(new Date(), dateKeyOrOffset);

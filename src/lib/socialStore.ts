@@ -325,9 +325,7 @@ export function loadSocialStore(uid: string, displayName?: string): SocialStoreD
         stealingAttempts: parsed.family?.stealingAttempts ?? 2,
         gachaCards: parsed.family?.gachaCards ?? 1,
         lastFreeGachaDay: parsed.family?.lastFreeGachaDay,
-        weeklyActiveness: isNewWeek
-          ? 0
-          : (parsed.family?.weeklyActiveness ?? parsed.family?.activeness ?? 0),
+        weeklyActiveness: isNewWeek ? 0 : (parsed.family?.weeklyActiveness ?? 0),
         lastWeekActiveness: nextLastWeekAct,
         weekKey,
         weeklyTierTag: nextWeeklyTierTag,
@@ -481,6 +479,7 @@ export function getAllRankedFamilies(
           tag: f.tag,
           level: f.level,
           activeness: score,
+          totalActiveness: f.activeness ?? score,
           weeklyTierTag: prev?.weeklyTierTag || f.weeklyTierTag || 'RISING',
           iconUrl: f.iconUrl,
           isMine: false,
@@ -509,6 +508,7 @@ export function getAllRankedFamilies(
       tag: myFamily.tag,
       level: myFamily.level,
       activeness: myScore,
+      totalActiveness: myFamily.activeness ?? myScore,
       weeklyTierTag: myActiveTag,
       iconUrl: myFamily.iconUrl,
       isMine: true,

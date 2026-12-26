@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   AUTHORITY_MATRIX,
+  CHEST_META,
   FAMILY_DAILY_COSTS,
   FAMILY_GACHA_REWARDS,
   FAMILY_LEVEL_TABLE,
@@ -403,7 +404,7 @@ export function FamilyGachaModal({
             ))}
           </div>
 
-          {previewOpen && (
+          {previewOpen && superRewards.length > 0 && (
             <div className="space-y-2 pt-1">
               <p className="text-center text-xs font-extrabold text-[#E2E8F0]">
                 These rewards will be added to Super Gacha
@@ -433,7 +434,7 @@ export function FamilyGachaModal({
               <p>• 1 Free <strong>Roll ×1</strong> every day!</p>
               <p>• Roll ×1 uses 2 Gacha Cards or {tierCfg.fundCost} Lio Coin from your account.</p>
               <p>• Roll ×10 gives 10% discount (18 Gacha Cards or {tierCfg.fundCost * 9} Lio Coin).</p>
-              <p>• Gifts go to your Gift Package, cosmetics go to Inventory, Barriers go to your Family, and Steal Attempts go to your account.</p>
+              <p>• Lio Coin wins go directly to your account, and Silver Coin wins go to your Family balance.</p>
             </div>
             <button
               type="button"
@@ -747,7 +748,15 @@ export function FamilyShopModal({ family, onClose, onBuy }: ShopModalProps) {
               >
                 <div className="text-center space-y-1">
                   <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-[#F1F5F9] to-[#E2E8F0] flex items-center justify-center text-2xl">
-                    {item.emoji}
+                    {item.chestKind ? (
+                      <img
+                        src={CHEST_META[item.chestKind].imageUrl}
+                        alt={item.name}
+                        className="w-9 h-9 object-contain"
+                      />
+                    ) : (
+                      item.emoji
+                    )}
                   </div>
                   <p className="text-xs font-extrabold leading-tight line-clamp-1">
                     {item.name}
@@ -850,19 +859,27 @@ export function FamilyBenefitsModal({ onClose }: { onClose: () => void }) {
                 Weekly Activeness refreshes every Sunday. Reach milestones to unlock chests in Treasury:
               </p>
               <div className="rounded-2xl overflow-hidden border border-[#F5B731]/30 divide-y divide-white/10 bg-[#3B2261]">
-                {WEEKLY_ACTIVENESS_MILESTONES.map((m) => (
-                  <div key={m.target} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                    <div>
-                      <span className="font-extrabold text-[#FDE047]">{m.label}</span>
-                      {m.minLevel > 1 && (
-                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#9333EA] text-[9px] font-bold">
-                          Lv.{m.minLevel}+
-                        </span>
-                      )}
+                {WEEKLY_ACTIVENESS_MILESTONES.map((m) => {
+                  const chestMeta = CHEST_META[m.chests[0] ?? 'normal'];
+                  return (
+                    <div key={m.target} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <img
+                          src={chestMeta.imageUrl}
+                          alt={chestMeta.label}
+                          className="w-8 h-8 object-contain shrink-0"
+                        />
+                        <span className="font-extrabold text-[#FDE047]">{m.label}</span>
+                        {m.minLevel > 1 && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#9333EA] text-[9px] font-bold">
+                            Lv.{m.minLevel}+
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-white/90 text-right font-semibold">{m.rewardText}</span>
                     </div>
-                    <span className="text-white/90 text-right">{m.rewardText}</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

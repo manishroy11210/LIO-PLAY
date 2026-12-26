@@ -39,6 +39,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Smile,
   Sparkles,
   Star,
@@ -58,6 +59,7 @@ import { useVoiceRoomSocket } from '../hooks/useVoiceRoomSocket';
 import {
   COVER_IMAGES,
   format10DigitId,
+  getCharmLevel,
   getRoomLevelInfo,
   GIFTS,
   ROOM_LEVEL_TIERS,
@@ -65,6 +67,7 @@ import {
 import {
   addRoomMemberPoints,
   createRoomMessageId,
+  deleteAllRoomMessages,
   fetchRoomAdmins,
   grantRoomAdmin,
   joinRoomAsMember,
@@ -81,7 +84,9 @@ import {
   updateRoomDetails,
   updateRoomLiveSettings,
 } from '../lib/firestoreService';
+import { CharmTierIcon } from './CharmBadge';
 import { QuickEmojiPicker } from './QuickEmojiPicker';
+import { VoiceControlsModal } from './VoiceControlsModal';
 import { compressAvatarForCloud } from '../lib/imagePicker';
 import {
   awardBffTagExp,
@@ -568,6 +573,7 @@ export function VoiceRoomView({
   } | null>(null);
   const [comboSending, setComboSending] = useState(false);
   const [roomMenuOpen, setRoomMenuOpen] = useState(false);
+  const [voiceControlsOpen, setVoiceControlsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSubSheet, setSettingsSubSheet] = useState<
     'title' | 'cover' | 'announcement' | 'mode' | 'tag' | 'background' | 'password' | null
@@ -708,6 +714,39 @@ export function VoiceRoomView({
 
   const roomEnteredAtRef = useRef<number>(Date.now());
   const awardedAuctionEndRef = useRef<number>(0);
+
+  const getRoomChatClearedKey = useCallback(
+    (targetUid: string, targetRoomId: string) =>
+      `lio_play_room_chat_cleared_at:${targetUid}:${targetRoomId}`,
+    [],
+  );
+
+  const readRoomChatClearedAt = useCallback(
+    (targetUid: string, targetRoomId: string): number => {
+      try {
+        const raw = window.localStorage.getItem(getRoomChatClearedKey(targetUid, targetRoomId));
+        const parsed = raw ? Number(raw) : 0;
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      } catch {
+        return 0;
+      }
+    },
+    [getRoomChatClearedKey],
+  );
+
+  const markRoomChatCleared = useCallback(
+    (targetUid: string, targetRoomId: string) => {
+      try {
+        window.localStorage.setItem(
+          getRoomChatClearedKey(targetUid, targetRoomId),
+          String(Date.now()),
+        );
+      } catch {
+        // ignore storage quota/privacy restrictions
+      }
+    },
+    [getRoomChatClearedKey],
+  );
 
   useEffect(() => {
     roomEnteredAtRef.current = Date.now();
@@ -921,16 +960,29 @@ export function VoiceRoomView({
     localVolume,
     voiceTransport,
     rtcPeerCount,
+    outputVolume,
+    peerVolumes,
+    locallyMutedUserIds,
+    audioProcessing,
+    audioDevices,
+    selectedInputId,
     startMic,
     stopMic,
     toggleSpeaker,
     unlockAudio,
+    setOutputVolume,
+    setUserVolume,
+    toggleLocalMuteUser,
+    updateAudioProcessing,
+    setInputDevice,
+    refreshAudioDevices,
     clearMicError,
     claimSeat,
     leaveSeat,
     toggleSeatLock,
     syncRoomAdmins,
     moderateMuteUser,
+    moderateMuteAll,
     moderateRemoveSeat,
     moderateKickUser,
     moderateLiftUser,
@@ -993,6 +1045,7 @@ export function VoiceRoomView({
       } else if (action === 'lifted') {
         showNotice(`You were lifted to Seat ${seatIndex || 1} by ${byName}.`);
       } else if (action === 'kicked') {
+        markRoomChatCleared(user.uid, room.roomId);
         setMessages([]);
         onToast?.(`You were kicked from "${currentTitle}" by ${byName}.`);
         onBack();
@@ -1014,77 +1067,79 @@ export function VoiceRoomView({
     let hadCloudMessages = false;
     let hydrated = false;
     setMessages([]);
+    const chatClearedAt = readRoomChatClearedAt(user.uid, room.roomId);
+    const hiddenHistoricalIds = new Set<string>();
     const seenOverlayMsgIds = new Set<string>();
     const unsubMessages = subscribeToRoomMessages(room.roomId, (cloudHistory) => {
       if (!active) return;
-      if (cloudHistory.length === 0) {
+      if (!hydrated) {
+        // Always start a room visit with a fresh chat screen by hiding pre-existing history
+        for (const m of cloudHistory) {
+          hiddenHistoricalIds.add(m.id);
+          seenOverlayMsgIds.add(m.id);
+        }
         hydrated = true;
+        hadCloudMessages = false;
+        return;
+      }
+
+      const visibleHistory = cloudHistory.filter(
+        (m) =>
+          !hiddenHistoricalIds.has(m.id) &&
+          (chatClearedAt <= 0 || (m.createdAt || 0) > chatClearedAt),
+      );
+      if (visibleHistory.length === 0) {
         if (hadCloudMessages) {
           hadCloudMessages = false;
           setMessages([]);
         }
         return;
       }
-      if (!hydrated) {
-        for (const m of cloudHistory) {
-          seenOverlayMsgIds.add(m.id);
-        }
-      }
-      const wasHydrated = hydrated;
-      hydrated = true;
       hadCloudMessages = true;
 
-      if (wasHydrated) {
-        const now = Date.now();
-        for (const m of cloudHistory) {
-          if (m.kind !== 'gift' || seenOverlayMsgIds.has(m.id)) continue;
-          seenOverlayMsgIds.add(m.id);
-          if (m.senderUid === user.uid) continue;
-          if ((recentGiftSignatureAtRef.current.get(`msg:${m.id}`) || 0) > now - 10000) continue;
-          const parsed = parseRoomGiftMessage(m.text);
-          if (!parsed) continue;
-          const sigKey = `${m.senderUid}:${parsed.charmGain}:${parsed.recipientName}`;
-          if ((recentGiftSignatureAtRef.current.get(sigKey) || 0) > now - 9000) continue;
-          const baseName = parsed.giftLabel
-            .replace(/\s*[x×]\d+$/i, '')
-            .replace(/\s*\(Package\)$/i, '')
-            .trim()
-            .toLowerCase();
-          const matchedGift = GIFTS.find(
-            (g) => g.name.toLowerCase() === baseName || g.id.toLowerCase() === baseName,
-          );
-          const qtyMatch = parsed.giftLabel.match(/[x×](\d+)$/i);
-          const qtyNum = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
-          pushGiftOverlay({
-            id: `fb_${m.id}`,
-            messageId: m.id,
-            senderUid: m.senderUid,
-            senderName: m.senderName,
-            senderFamilyTag: m.senderFamilyTag,
-            senderFamilyLevel: m.senderFamilyLevel,
-            senderWeeklyTag: m.senderWeeklyTag,
-            senderVipLevel: m.senderVipLevel,
-            recipientName: parsed.recipientName,
-            giftTypeId: matchedGift?.id || 'rose',
-            giftName: matchedGift?.name || parsed.giftLabel.replace(/\s*[x×]\d+$/i, '').trim(),
-            quantity: qtyNum,
-            charmAwarded: parsed.charmGain,
-            receiverLuckPct: parsed.luckLabel ? Number(parsed.luckLabel.replace(/[^\d]/g, '')) || 0 : undefined,
-            receiverRewardCoins: parsed.coinGain || undefined,
-            createdAt: m.createdAt || now,
-          });
-        }
+      const now = Date.now();
+      for (const m of visibleHistory) {
+        if (m.kind !== 'gift' || seenOverlayMsgIds.has(m.id)) continue;
+        seenOverlayMsgIds.add(m.id);
+        if (m.senderUid === user.uid) continue;
+        if ((recentGiftSignatureAtRef.current.get(`msg:${m.id}`) || 0) > now - 10000) continue;
+        const parsed = parseRoomGiftMessage(m.text);
+        if (!parsed) continue;
+        const sigKey = `${m.senderUid}:${parsed.charmGain}:${parsed.recipientName}`;
+        if ((recentGiftSignatureAtRef.current.get(sigKey) || 0) > now - 9000) continue;
+        const baseName = parsed.giftLabel
+          .replace(/\s*[x×]\d+$/i, '')
+          .replace(/\s*\(Package\)$/i, '')
+          .trim()
+          .toLowerCase();
+        const matchedGift = GIFTS.find(
+          (g) => g.name.toLowerCase() === baseName || g.id.toLowerCase() === baseName,
+        );
+        const qtyMatch = parsed.giftLabel.match(/[x×](\d+)$/i);
+        const qtyNum = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+        pushGiftOverlay({
+          id: `fb_${m.id}`,
+          messageId: m.id,
+          senderUid: m.senderUid,
+          senderName: m.senderName,
+          senderFamilyTag: m.senderFamilyTag,
+          senderFamilyLevel: m.senderFamilyLevel,
+          senderWeeklyTag: m.senderWeeklyTag,
+          senderVipLevel: m.senderVipLevel,
+          recipientName: parsed.recipientName,
+          giftTypeId: matchedGift?.id || 'rose',
+          giftName: matchedGift?.name || parsed.giftLabel.replace(/\s*[x×]\d+$/i, '').trim(),
+          quantity: qtyNum,
+          charmAwarded: parsed.charmGain,
+          receiverLuckPct: parsed.luckLabel ? Number(parsed.luckLabel.replace(/[^\d]/g, '')) || 0 : undefined,
+          receiverRewardCoins: parsed.coinGain || undefined,
+          createdAt: m.createdAt || now,
+        });
       }
 
       setMessages((prev) => {
         const seen = new Set(prev.map((m) => m.id));
-        const incoming = cloudHistory.filter(
-          (m) =>
-            !seen.has(m.id) &&
-            (m.kind !== 'gift' ||
-              wasHydrated ||
-              m.createdAt >= roomEnteredAtRef.current - 120_000),
-        );
+        const incoming = visibleHistory.filter((m) => !seen.has(m.id));
         if (incoming.length === 0) return prev;
         return [...prev, ...incoming].sort((a, b) => a.createdAt - b.createdAt);
       });
@@ -1116,7 +1171,7 @@ export function VoiceRoomView({
       setLuxuryGiftOverlay(null);
       setActiveCombo(null);
     };
-  }, [room.roomId, user.uid, isHost, syncRoomAdmins, pushGiftOverlay]);
+  }, [room.roomId, user.uid, isHost, syncRoomAdmins, pushGiftOverlay, readRoomChatClearedAt]);
 
   useEffect(() => {
     if (connected && isHost && roomAdmins.length > 0) {
@@ -1491,9 +1546,16 @@ export function VoiceRoomView({
   };
 
   const handleExitRoom = useCallback(() => {
+    markRoomChatCleared(user.uid, room.roomId);
     void removeRoomPresence(room.roomId, user.uid);
     if (isHost) {
       void setRoomOwnerOnline(room.roomId, false);
+      const otherParticipants = (roomState.participants || []).filter(
+        (p) => p.userId && p.userId !== user.uid,
+      );
+      if (otherParticipants.length === 0) {
+        void deleteAllRoomMessages(room.roomId);
+      }
     }
     setMessages([]);
     setGiftOverlays([]);
@@ -1502,7 +1564,7 @@ export function VoiceRoomView({
     setChatText('');
     setChatOpen(false);
     onBack();
-  }, [onBack, room.roomId, user.uid, isHost]);
+  }, [onBack, room.roomId, user.uid, isHost, markRoomChatCleared, roomState.participants]);
 
   const handleMinimizeClick = () => {
     if (onMinimize) {
@@ -2485,6 +2547,29 @@ export function VoiceRoomView({
     return 0;
   };
 
+  const getUserCharmLevel = (uid?: string | null): number => {
+    if (!uid) return 0;
+    const prof = profileMap.get(uid);
+    const profPoints = Math.max(0, Number(prof?.charmPoints || 0));
+    const profLevel = Math.max(0, Math.floor(Number(prof?.charmLevel || 0)));
+    const points =
+      uid === user.uid
+        ? Math.max(profPoints, Math.max(0, Number(user.charmPoints || 0)))
+        : profPoints;
+    const fromPoints = getCharmLevel(points);
+    if (uid === user.uid) {
+      return Math.max(fromPoints, profLevel, Math.max(0, Math.floor(Number(user.charmLevel || 0))));
+    }
+    return Math.max(fromPoints, profLevel);
+  };
+
+  const renderCharmChip = (uid?: string | null) => {
+    if (!uid) return null;
+    const tierLevel = getUserCharmLevel(uid);
+    if (tierLevel <= 0) return null;
+    return <CharmTierIcon level={tierLevel} showNumber size="xs" />;
+  };
+
   const getUserFrameId = (uid?: string | null): string | null => {
     if (!uid) return null;
     if (uid === user.uid) return equippedFrameId || null;
@@ -2933,18 +3018,25 @@ export function VoiceRoomView({
           Tap to hear voice
         </button>
       )}
-      {!audioBlocked && !speakerMuted && (micActive || rtcPeerCount > 0) && (
-        <div
-          className="fixed top-14 right-3 z-30 pointer-events-none px-2 py-0.5 rounded-full bg-black/55 border border-white/10 text-[9px] font-bold text-[#A7F3D0] tracking-wide flex items-center gap-1"
-          title={voiceTransport === 'webrtc' ? 'Live WebRTC P2P Audio' : 'Live Relay Audio'}
+      {connected && (
+        <button
+          type="button"
+          onClick={() => setVoiceControlsOpen(true)}
+          className="fixed top-14 right-3 z-30 px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/80 border border-white/15 text-[10px] font-bold text-[#A7F3D0] tracking-wide flex items-center gap-1.5 cursor-pointer backdrop-blur-md shadow-md"
+          title="Open Voice Controls"
         >
           <span
             className={`w-1.5 h-1.5 rounded-full ${
-              voiceTransport === 'webrtc' ? 'bg-emerald-400 animate-pulse' : 'bg-[#F5B731]'
+              voiceTransport === 'webrtc' || voiceTransport === 'relay'
+                ? 'bg-emerald-400 animate-pulse'
+                : 'bg-[#F5B731]'
             }`}
           />
-          {voiceTransport === 'webrtc' ? `WebRTC · ${rtcPeerCount}` : 'Voice Live'}
-        </div>
+          {voiceTransport === 'webrtc'
+            ? `WebRTC · ${rtcPeerCount}`
+            : 'Voice Controls'}
+          <SlidersHorizontal className="w-2.5 h-2.5 opacity-80" />
+        </button>
       )}
 
       {/* TOP HEADER (Screenshot Match: Back + [Level Crest | Title & ID] Pill + User Count + Menu) */}
@@ -3919,6 +4011,7 @@ export function VoiceRoomView({
                           {m.senderName}
                         </span>
                       </button>
+                      {renderCharmChip(m.senderUid)}
                       {memberLevelByUid.has(m.senderUid) && (
                         <MemberShieldBadge level={memberLevelByUid.get(m.senderUid)} showLevel size="xs" />
                       )}
@@ -4003,6 +4096,7 @@ export function VoiceRoomView({
                       >
                         {m.senderName}
                       </button>
+                      {renderCharmChip(m.senderUid)}
                       {memberLevelByUid.has(m.senderUid) && (
                         <MemberShieldBadge level={memberLevelByUid.get(m.senderUid)} showLevel size="xs" />
                       )}
@@ -4033,6 +4127,7 @@ export function VoiceRoomView({
                       >
                         {m.senderName}
                       </button>
+                      {renderCharmChip(m.senderUid)}
                       {memberLevelByUid.has(m.senderUid) && (
                         <MemberShieldBadge level={memberLevelByUid.get(m.senderUid)} showLevel size="xs" />
                       )}
@@ -4683,6 +4778,19 @@ export function VoiceRoomView({
                 >
                   <ShieldCheck className="w-6 h-6" strokeWidth={1.6} />
                   <span className="text-[11px] font-medium leading-tight">Room Admins</span>
+                </button>
+
+                {/* 9. Voice Controls */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoomMenuOpen(false);
+                    setVoiceControlsOpen(true);
+                  }}
+                  className="flex flex-col items-center gap-1.5 text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-6 h-6" strokeWidth={1.6} />
+                  <span className="text-[11px] font-medium leading-tight">Voice Controls</span>
                 </button>
               </div>
             </div>
@@ -7468,6 +7576,82 @@ export function VoiceRoomView({
           onToast={showNotice}
         />
       )}
+
+      <VoiceControlsModal
+        open={voiceControlsOpen}
+        onClose={() => setVoiceControlsOpen(false)}
+        currentUserId={user.uid}
+        voiceTransport={voiceTransport}
+        rtcPeerCount={rtcPeerCount}
+        micActive={micActive}
+        speakerMuted={speakerMuted}
+        localVolume={localVolume}
+        outputVolume={outputVolume}
+        peerVolumes={peerVolumes}
+        locallyMutedUserIds={locallyMutedUserIds}
+        audioProcessing={audioProcessing}
+        audioDevices={audioDevices}
+        selectedInputId={selectedInputId}
+        participants={[
+          ...mergedSeats.map((s) => ({
+            userId: s.userId,
+            displayName: s.displayName,
+            photoURL: s.photoURL,
+            seatIndex: s.seatIndex,
+            muted: s.muted,
+            speaking: s.speaking,
+          })),
+          ...(roomState.participants || []).map((p) => ({
+            userId: p.userId,
+            displayName: p.displayName,
+            photoURL: p.photoURL,
+          })),
+        ]}
+        canModerate={canModerate}
+        onToggleMic={() => {
+          if (isRoomMicsClosed) {
+            showNotice('Mics are temporarily unavailable while Owner and Admins are away.');
+            return;
+          }
+          if (!mySeat) {
+            if (isHost) {
+              setOwnerSeatExited(false);
+              claimSeat(0, { startUnmuted: true });
+              void startMic();
+            } else {
+              const freeIdx = Array.from({ length: 9 }).findIndex(
+                (_, i) =>
+                  !mergedSeats.some((s) => s.seatIndex === i + 1) &&
+                  !roomState.lockedSeats.includes(i + 1),
+              );
+              if (freeIdx >= 0) {
+                claimSeat(freeIdx + 1, { startUnmuted: true });
+                void startMic();
+              } else {
+                showNotice('All stage seats are currently full or locked.');
+              }
+            }
+          } else {
+            if (micActive) stopMic();
+            else void startMic();
+          }
+        }}
+        onToggleSpeaker={() => {
+          const nextMuted = !speakerMuted;
+          toggleSpeaker();
+          showNotice(nextMuted ? 'Speaker muted' : 'Speaker on');
+        }}
+        onChangeOutputVolume={setOutputVolume}
+        onChangeUserVolume={setUserVolume}
+        onToggleLocalMuteUser={toggleLocalMuteUser}
+        onUpdateAudioProcessing={(partial) => void updateAudioProcessing(partial)}
+        onSelectInputDevice={(deviceId) => void setInputDevice(deviceId)}
+        onRefreshDevices={() => void refreshAudioDevices()}
+        onMuteAllSeats={() => {
+          moderateMuteAll();
+          showNotice('Muted all other mics in this room.');
+        }}
+      />
     </div>
   );
 }

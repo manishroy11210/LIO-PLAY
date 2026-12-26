@@ -38,7 +38,7 @@ interface HomeLobbyProps {
   onOpenVip: () => void;
   onClaimDaily: () => Promise<void>;
   onOpenUserProfile?: (target: { uid: string; displayName: string; photoURL?: string }) => void;
-  onOpenMultiplayerHub?: (tab: 'chat' | 'games' | 'voice' | 'online') => void;
+  onOpenMultiplayerHub?: (tab: 'games' | 'voice' | 'online') => void;
   lobbyOnlineCount?: number;
 }
 
@@ -262,7 +262,7 @@ export function HomeLobby({
         </div>
       </section>
 
-      {/* Live Multiplayer Hub: World Chat · Play Games · Talk Live */}
+      {/* Live Multiplayer Hub: Talk Live · Play Games · Online Players */}
       {onOpenMultiplayerHub && (
         <section className="rounded-3xl bg-gradient-to-br from-[#1C162B] via-[#191326] to-[#131824] border border-[#2EC4B6]/30 p-3.5 sm:p-4 shadow-xl space-y-3">
           <div className="flex items-center justify-between gap-2 px-0.5">
@@ -275,7 +275,7 @@ export function HomeLobby({
                   Live Multiplayer Hub
                 </h3>
                 <p className="text-[11px] text-[#A9A4B2] truncate">
-                  Sabke saath baat karo, game khelo &amp; message bhejo
+                  Sabke saath live voice baat karo &amp; games khelo
                 </p>
               </div>
             </div>
@@ -291,32 +291,46 @@ export function HomeLobby({
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => onOpenMultiplayerHub('chat')}
-              className="rounded-2xl bg-gradient-to-br from-[#12313B] to-[#0C1F27] hover:brightness-115 border border-[#2EC4B6]/35 px-2 py-2.5 flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
-            >
-              <Globe className="w-5 h-5 text-[#5EEAD4]" />
-              <span className="text-xs font-bold text-[#F7F5F0]">World Chat</span>
-            </button>
+          <button
+            type="button"
+            onClick={() => onOpenMultiplayerHub('voice')}
+            className="w-full min-h-[56px] rounded-2xl bg-gradient-to-r from-[#10B981] via-[#059669] to-[#0D9488] hover:brightness-110 border border-emerald-300/45 px-4 py-3 flex items-center justify-between gap-3 shadow-[0_6px_22px_rgba(16,185,129,0.28)] transition-all cursor-pointer active:scale-[0.99]"
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-black/20 border border-white/20 flex items-center justify-center shrink-0">
+                <Mic className="w-5 h-5 text-white" />
+              </span>
+              <span className="text-left min-w-0">
+                <span className="block text-sm sm:text-base font-extrabold text-white truncate">
+                  Global Voice — Sab Sath Baat Karein
+                </span>
+                <span className="block text-[11px] font-medium text-emerald-100 truncate">
+                  24 mic seats · Unlimited listeners · Mic ON karke judein
+                </span>
+              </span>
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-black/25 border border-white/25 text-white text-[11px] font-extrabold shrink-0">
+              Join
+            </span>
+          </button>
 
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => onOpenMultiplayerHub('games')}
-              className="rounded-2xl bg-gradient-to-br from-[#352512] to-[#21170C] hover:brightness-115 border border-[#F5B731]/35 px-2 py-2.5 flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
+              className="rounded-2xl bg-gradient-to-br from-[#352512] to-[#21170C] hover:brightness-115 border border-[#F5B731]/35 px-3 py-2.5 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]"
             >
-              <Gamepad2 className="w-5 h-5 text-[#FDE68A]" />
-              <span className="text-xs font-bold text-[#F7F5F0]">Play Games</span>
+              <Gamepad2 className="w-4.5 h-4.5 text-[#FDE68A]" />
+              <span className="text-xs sm:text-sm font-bold text-[#F7F5F0]">Play Games</span>
             </button>
 
             <button
               type="button"
-              onClick={() => onOpenMultiplayerHub('voice')}
-              className="rounded-2xl bg-gradient-to-br from-[#2B1938] to-[#1A0F24] hover:brightness-115 border border-[#C964FF]/35 px-2 py-2.5 flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98]"
+              onClick={() => onOpenMultiplayerHub('online')}
+              className="rounded-2xl bg-gradient-to-br from-[#12313B] to-[#0C1F27] hover:brightness-115 border border-[#2EC4B6]/35 px-3 py-2.5 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]"
             >
-              <Mic className="w-5 h-5 text-[#E9A8FF]" />
-              <span className="text-xs font-bold text-[#F7F5F0]">Talk Live</span>
+              <Users className="w-4.5 h-4.5 text-[#5EEAD4]" />
+              <span className="text-xs sm:text-sm font-bold text-[#F7F5F0]">Online Players</span>
             </button>
           </div>
         </section>

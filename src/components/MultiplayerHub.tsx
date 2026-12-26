@@ -3,18 +3,15 @@ import {
   ArrowLeft,
   Crown,
   Dices,
-  Flag,
   Gamepad2,
-  Globe,
   Headphones,
   HelpCircle,
   MessageCircle,
   Mic,
   MicOff,
   PhoneOff,
-  Radio,
   RotateCcw,
-  Send,
+  SlidersHorizontal,
   Sparkles,
   Trophy,
   Users,
@@ -24,18 +21,12 @@ import {
 } from 'lucide-react';
 import { useVoiceRoomSocket } from '../hooks/useVoiceRoomSocket';
 import { COVER_IMAGES } from '../lib/catalog';
-import {
-  createWorldMessageId,
-  postWorldChatMessage,
-  submitChatReport,
-  subscribeToWorldChatMessages,
-} from '../lib/firestoreService';
 import { playDiceRattle, playWinFanfare } from '../lib/sound';
 import type { UserAccount, VoiceRoom } from '../types';
-import { QuickEmojiPicker } from './QuickEmojiPicker';
 import { VipBadge } from './VipBadge';
+import { VoiceControlsModal } from './VoiceControlsModal';
 
-export type MultiplayerHubTab = 'chat' | 'games' | 'voice' | 'online';
+export type MultiplayerHubTab = 'games' | 'voice' | 'online';
 type ActiveGameKind = 'ttt' | 'dice' | 'quiz';
 
 interface LobbyPlayer {
@@ -43,19 +34,6 @@ interface LobbyPlayer {
   displayName: string;
   photoURL?: string;
   vipLevel: number;
-}
-
-interface WorldChatMsg {
-  id: string;
-  senderUid: string;
-  senderName: string;
-  senderPhoto?: string;
-  vipLevel: number;
-  text: string;
-  kind: 'chat' | 'system' | 'room_invite' | 'game';
-  roomId?: string;
-  roomTitle?: string;
-  createdAt: number;
 }
 
 interface TicTacToeState {
@@ -133,7 +111,7 @@ export function MultiplayerHub({
   vipLevel = 0,
   rooms,
   myRoom = null,
-  initialTab = 'chat',
+  initialTab = 'games',
   onClose,
   onSelectRoom,
   onOpenCreateRoom,
@@ -145,12 +123,6 @@ export function MultiplayerHub({
   const [activeGame, setActiveGame] = useState<ActiveGameKind>('ttt');
   const [connected, setConnected] = useState(false);
   const [onlinePlayers, setOnlinePlayers] = useState<LobbyPlayer[]>([]);
-  const [cloudMessages, setCloudMessages] = useState<WorldChatMsg[]>([]);
-  const [liveMessages, setLiveMessages] = useState<WorldChatMsg[]>([]);
-  const [draft, setDraft] = useState('');
-  const [reportTarget, setReportTarget] = useState<WorldChatMsg | null>(null);
-  const [reportReason, setReportReason] = useState('');
-  const [submittingReport, setSubmittingReport] = useState(false);
   const [ttt, setTtt] = useState<TicTacToeState>({
     board: Array(9).fill(null),
     players: { X: null, O: null },
@@ -179,6 +151,7 @@ export function MultiplayerHub({
   const [myQuizChoice, setMyQuizChoice] = useState<number | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
   const [voiceJoined, setVoiceJoined] = useState(false);
+  const [voiceControlsOpen, setVoiceControlsOpen] = useState(false);
   const [voiceSummary, setVoiceSummary] = useState<LobbyVoiceSummary>({
     voiceCount: 0,
     speakerCount: 0,
@@ -188,51 +161,27 @@ export function MultiplayerHub({
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<number | null>(null);
-  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const unmountedRef = useRef(false);
   const wantAutoSeatRef = useRef(false);
+
+  const isGlobalVoiceSuperAdmin = user.uid === 'QKmvnOAcNOXxuLs2SZO18spPDq23';
 
   const voice = useVoiceRoomSocket({
     roomId: voiceJoined ? MULTIPLAYER_GLOBAL_VOICE_ROOM_ID : null,
     user,
     vipLevel,
+    onModerationEvent: ({ action, byName }) => {
+      if (action === 'muted') {
+        onToast?.(`Your mic was muted by ${byName}.`);
+      } else if (action === 'unmuted') {
+        onToast?.(`Your mic was unmuted by ${byName}.`);
+      }
+    },
   });
-
-  const messages = useMemo(() => {
-    const map = new Map<string, WorldChatMsg>();
-    for (const m of cloudMessages) map.set(m.id, m);
-    for (const m of liveMessages) {
-      if (!map.has(m.id)) map.set(m.id, m);
-    }
-    return Array.from(map.values())
-      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-      .slice(-100);
-  }, [cloudMessages, liveMessages]);
 
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
-
-  // Persistent Firestore World Chat history & live updates across devices/restarts
-  useEffect(() => {
-    const unsub = subscribeToWorldChatMessages((list) => {
-      setCloudMessages(
-        list.map((m) => ({
-          id: m.id,
-          senderUid: m.senderUid,
-          senderName: m.senderName,
-          senderPhoto: m.senderPhoto,
-          vipLevel: m.vipLevel || 0,
-          text: m.text,
-          kind: m.kind,
-          roomId: m.roomId,
-          roomTitle: m.roomTitle,
-          createdAt: m.createdAt,
-        })),
-      );
-    });
-    return unsub;
-  }, []);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -262,7 +211,6 @@ export function MultiplayerHub({
           const data = JSON.parse(String(event.data));
           if (data.type === 'lobby:init') {
             if (Array.isArray(data.onlinePlayers)) setOnlinePlayers(data.onlinePlayers);
-            if (Array.isArray(data.messages)) setLiveMessages(data.messages);
             if (data.ttt) setTtt(data.ttt);
             if (data.dice) setDice(data.dice);
             if (data.quiz) setQuiz(data.quiz);
@@ -271,11 +219,6 @@ export function MultiplayerHub({
             if (Array.isArray(data.onlinePlayers)) setOnlinePlayers(data.onlinePlayers);
           } else if (data.type === 'lobby:voice_presence' && data.voiceSummary) {
             setVoiceSummary(data.voiceSummary);
-          } else if (data.type === 'world:message' && data.message) {
-            setLiveMessages((prev) => {
-              if (prev.some((m) => m.id === data.message.id)) return prev;
-              return [...prev, data.message].slice(-80);
-            });
           } else if (data.type === 'game:ttt' && data.ttt) {
             setTtt(data.ttt);
             if (data.ttt.winner) playWinFanfare();
@@ -341,13 +284,6 @@ export function MultiplayerHub({
     const id = window.setInterval(() => setNowTick(Date.now()), 250);
     return () => window.clearInterval(id);
   }, [quiz.status]);
-
-  // Auto-scroll World Chat
-  useEffect(() => {
-    if (activeTab === 'chat' && chatScrollRef.current) {
-      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-    }
-  }, [messages.length, activeTab]);
 
   // Auto-claim first open voice seat when user joins Server Voice
   useEffect(() => {
@@ -445,91 +381,12 @@ export function MultiplayerHub({
     setVoiceJoined(false);
   };
 
-  const handleInviteWorldToServerVoice = () => {
-    const text = 'Live Server Voice Call chal raha hai! Sab log yahan mic ON karke live baat karein 🎙️🔊';
-    const msgId = createWorldMessageId();
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'world:send',
-          kind: 'room_invite',
-          roomId: MULTIPLAYER_GLOBAL_VOICE_ROOM_ID,
-          roomTitle: 'Live Server Voice',
-          text,
-          messageId: msgId,
-        }),
-      );
-    }
-    postWorldChatMessage({
-      sender: user,
-      text,
-      kind: 'room_invite',
-      vipLevel,
-      roomId: MULTIPLAYER_GLOBAL_VOICE_ROOM_ID,
-      roomTitle: 'Live Server Voice',
-      customMessageId: msgId,
-    }).catch(() => {});
-    onToast?.('Server Voice invite World Chat me share ho gaya!');
-  };
-
   const sendEvent = (payload: Record<string, unknown>) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(payload));
     } else {
       onToast?.('Reconnecting to live multiplayer server...');
     }
-  };
-
-  const handleSendWorldMsg = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const clean = draft.trim();
-    if (!clean) return;
-    const msgId = createWorldMessageId();
-    setDraft('');
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'world:send', text: clean, messageId: msgId }));
-    }
-    postWorldChatMessage({
-      sender: user,
-      text: clean,
-      kind: 'chat',
-      vipLevel,
-      customMessageId: msgId,
-    }).catch((err) => {
-      onToast?.(err instanceof Error ? err.message : 'Could not send message.');
-    });
-  };
-
-  const handleShareMyRoom = () => {
-    const inviteRoom = myRoom || rooms[0];
-    if (!inviteRoom) {
-      onOpenCreateRoom();
-      return;
-    }
-    const text = `Aao sab log "${inviteRoom.title}" voice room me baat aur game khelte hain! 🎙️`;
-    const msgId = createWorldMessageId();
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'world:send',
-          kind: 'room_invite',
-          roomId: inviteRoom.roomId,
-          roomTitle: inviteRoom.title,
-          text,
-          messageId: msgId,
-        }),
-      );
-    }
-    postWorldChatMessage({
-      sender: user,
-      text,
-      kind: 'room_invite',
-      vipLevel,
-      roomId: inviteRoom.roomId,
-      roomTitle: inviteRoom.title,
-      customMessageId: msgId,
-    }).catch(() => {});
-    onToast?.('Room invite shared in World Chat!');
   };
 
   const myTttSlot = useMemo<'X' | 'O' | null>(() => {
@@ -587,9 +444,8 @@ export function MultiplayerHub({
       </header>
 
       {/* Top Mode Switcher */}
-      <nav className="grid grid-cols-4 gap-1.5 px-3 py-2 bg-[#1A101E] border-b border-white/8 shrink-0">
+      <nav className="grid grid-cols-3 gap-1.5 px-3 py-2 bg-[#1A101E] border-b border-white/8 shrink-0">
         {[
-          { id: 'chat' as const, label: 'World Chat', Icon: Globe },
           { id: 'games' as const, label: 'Play Games', Icon: Gamepad2 },
           {
             id: 'voice' as const,
@@ -617,7 +473,7 @@ export function MultiplayerHub({
         })}
       </nav>
 
-      {/* Persistent Live Multiplayer Server Voice Bar (works across World Chat, Games & Voice Tab) */}
+      {/* Persistent Live Multiplayer Server Voice Bar (works across Games & Voice Tab) */}
       <div className="px-3 py-2 bg-gradient-to-r from-[#1A2520] via-[#1B162B] to-[#23162D] border-b border-emerald-400/20 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
@@ -736,187 +592,7 @@ export function MultiplayerHub({
         </div>
       </div>
 
-      {/* ============ 1. WORLD CHAT ============ */}
-      {activeTab === 'chat' && (
-        <div className="flex-1 flex flex-col overflow-hidden">
-          <div className="px-3.5 py-2 bg-[#231628]/80 border-b border-white/6 flex items-center justify-between gap-2 shrink-0">
-            <span className="text-[11px] text-[#E5E0EE] truncate">
-              Sabhi online users ek saath baat &amp; game invite kar sakte hain
-            </span>
-            <button
-              type="button"
-              onClick={handleShareMyRoom}
-              className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer hover:bg-emerald-500/30"
-            >
-              <Radio className="w-3 h-3" />
-              Invite Room
-            </button>
-          </div>
-
-          <div
-            ref={chatScrollRef}
-            className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5 bg-gradient-to-b from-[#140C17] to-[#0F0911]"
-          >
-            {messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-2">
-                <Globe className="w-10 h-10 text-[#F5B731]/70" />
-                <p className="text-sm font-bold text-[#F7F5F0]">Welcome to World Chat!</p>
-                <p className="text-xs text-[#A9A4B2] max-w-xs">
-                  Send a message to chat with every player online right now, or share a Voice Room invite.
-                </p>
-              </div>
-            ) : (
-              messages.map((m) => {
-                if (m.kind === 'game' || m.kind === 'system') {
-                  return (
-                    <div key={m.id} className="flex justify-center">
-                      <span className="px-3 py-1 rounded-full bg-[#F5B731]/15 border border-[#F5B731]/30 text-[11px] font-bold text-[#FDE68A] text-center">
-                        {m.text}
-                      </span>
-                    </div>
-                  );
-                }
-
-                const isMine = m.senderUid === user.uid;
-                const matchedRoom = m.roomId
-                  ? rooms.find((r) => r.roomId === m.roomId && r.status === 'active')
-                  : null;
-
-                return (
-                  <div
-                    key={m.id}
-                    className={`flex items-start gap-2 ${isMine ? 'flex-row-reverse' : 'flex-row'}`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenUserProfile({
-                          uid: m.senderUid,
-                          displayName: m.senderName,
-                          photoURL: m.senderPhoto,
-                        })
-                      }
-                      className="shrink-0 rounded-full cursor-pointer hover:scale-105 transition-transform"
-                    >
-                      <img
-                        src={m.senderPhoto || LION_LOGO}
-                        alt={m.senderName}
-                        referrerPolicy="no-referrer"
-                        className="w-8 h-8 rounded-full object-cover ring-1 ring-white/20"
-                      />
-                    </button>
-
-                    <div className={`max-w-[78%] space-y-0.5 ${isMine ? 'items-end' : 'items-start'} flex flex-col`}>
-                      <div className={`flex items-center gap-1.5 ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenUserProfile({
-                              uid: m.senderUid,
-                              displayName: m.senderName,
-                              photoURL: m.senderPhoto,
-                            })
-                          }
-                          className="text-[11px] font-bold text-[#FDE68A] hover:underline cursor-pointer truncate max-w-[140px]"
-                        >
-                          {m.senderName}
-                        </button>
-                        {m.vipLevel >= 1 && <VipBadge level={m.vipLevel} size="sm" />}
-                        <span className="text-[9.5px] text-[#8F899D] tabular-nums">
-                          {new Date(m.createdAt).toLocaleTimeString('en-IN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                        {!isMine && m.senderUid && m.senderUid !== 'system' && (
-                          <button
-                            type="button"
-                            onClick={() => setReportTarget(m)}
-                            title="Report message"
-                            className="p-0.5 text-[#8F899D] hover:text-amber-300 cursor-pointer"
-                          >
-                            <Flag className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-
-                      {m.kind === 'room_invite' ? (
-                        <div className="rounded-2xl bg-gradient-to-br from-[#133D7C] to-[#1E293B] border border-[#60A5FA]/40 p-3 space-y-2 text-left">
-                          <p className="text-xs font-semibold text-white">{m.text}</p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (m.roomId === MULTIPLAYER_GLOBAL_VOICE_ROOM_ID) {
-                                setActiveTab('voice');
-                                void handleJoinServerVoice(true);
-                              } else if (matchedRoom) {
-                                onClose();
-                                onSelectRoom(matchedRoom);
-                              } else {
-                                setActiveTab('voice');
-                              }
-                            }}
-                            className="w-full py-1.5 rounded-xl bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110"
-                          >
-                            <Mic className="w-3.5 h-3.5" />
-                            <span>
-                              {m.roomId === MULTIPLAYER_GLOBAL_VOICE_ROOM_ID
-                                ? voiceJoined
-                                  ? 'Open Server Voice'
-                                  : 'Join Server Voice'
-                                : matchedRoom
-                                  ? `Join ${matchedRoom.title}`
-                                  : 'Browse Voice Rooms'}
-                            </span>
-                          </button>
-                        </div>
-                      ) : (
-                        <div
-                          className={`px-3.5 py-2 rounded-2xl text-[13px] leading-relaxed break-words ${
-                            isMine
-                              ? 'bg-gradient-to-r from-[#F5B731] to-[#D97706] text-[#140E07] font-medium rounded-tr-xs'
-                              : 'bg-[#26192C] border border-white/10 text-[#F7F5F0] rounded-tl-xs'
-                          }`}
-                        >
-                          {m.text}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <form
-            onSubmit={handleSendWorldMsg}
-            className="p-3 bg-[#1D1221] border-t border-white/10 flex items-center gap-2 shrink-0"
-          >
-            <QuickEmojiPicker
-              onSelect={(emoji) => setDraft((prev) => (prev + emoji).slice(0, 260))}
-              buttonClassName="w-10 h-10 rounded-full bg-white/8 hover:bg-white/15 text-[#F5B731] flex items-center justify-center shrink-0 cursor-pointer"
-            />
-            <input
-              type="text"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              maxLength={260}
-              placeholder="Sabke saath message likhein..."
-              className="flex-1 h-10 px-4 rounded-full bg-white/8 border border-white/10 text-sm text-white placeholder:text-[#9892A6] focus:outline-none focus:border-[#F5B731]"
-            />
-            <button
-              type="submit"
-              disabled={!draft.trim()}
-              className="h-10 px-4 rounded-full bg-gradient-to-r from-[#F5B731] to-[#D97706] text-[#140E07] text-xs font-extrabold flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
-            >
-              <Send className="w-3.5 h-3.5" />
-              Send
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* ============ 2. LIVE MULTIPLAYER GAMES ============ */}
+      {/* ============ 1. LIVE MULTIPLAYER GAMES ============ */}
       {activeTab === 'games' && (
         <div className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-4">
           <div className="grid grid-cols-3 gap-2">
@@ -1282,7 +958,15 @@ export function MultiplayerHub({
                     <Headphones className="w-4.5 h-4.5 text-emerald-400" />
                     <span>Live Server Voice Channel</span>
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (voiceJoined) setVoiceControlsOpen(true);
+                    }}
+                    className={`px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold ${
+                      voiceJoined ? 'cursor-pointer hover:bg-emerald-500/30' : 'cursor-default'
+                    }`}
+                  >
                     {voiceJoined
                       ? voice.voiceTransport === 'webrtc'
                         ? 'WebRTC HD'
@@ -1290,21 +974,12 @@ export function MultiplayerHub({
                           ? 'Live Audio'
                           : 'Connecting'
                       : `${serverVoiceLiveCount} Live`}
-                  </span>
+                  </button>
                 </div>
                 <p className="text-[11px] text-[#C8C2D4]">
                   Yahan join karke sabhi multiplayer players ke saath live voice chat karein (24 mic seats + unlimited listeners)
                 </p>
               </div>
-
-              <button
-                type="button"
-                onClick={handleInviteWorldToServerVoice}
-                className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-[#FDE68A] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Radio className="w-3.5 h-3.5" />
-                Invite All
-              </button>
             </div>
 
             {voice.micError && (
@@ -1382,6 +1057,15 @@ export function MultiplayerHub({
                   >
                     {voice.speakerMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                     {voice.speakerMuted ? 'Speaker Muted' : 'Speaker ON'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setVoiceControlsOpen(true)}
+                    className="py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    Controls
                   </button>
 
                   {myVoiceSeat ? (
@@ -1683,80 +1367,50 @@ export function MultiplayerHub({
         </div>
       )}
 
-      {reportTarget && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center p-4"
-          onClick={() => setReportTarget(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-[#24191F] border border-[#F5B731]/35 p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-[#F7F5F0] flex items-center gap-2">
-                <Flag className="w-4 h-4 text-amber-400" />
-                Report World Chat Message
-              </h3>
-              <button
-                type="button"
-                onClick={() => setReportTarget(null)}
-                className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-[#A9A4B2] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="rounded-2xl bg-[#181016] border border-white/10 p-3 text-xs text-[#C9C3D1] line-clamp-3">
-              <strong>{reportTarget.senderName}:</strong> “{reportTarget.text}”
-            </div>
-            <textarea
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              placeholder="Describe the violation..."
-              maxLength={260}
-              rows={3}
-              className="w-full rounded-2xl bg-[#181016] border border-white/10 p-3 text-xs text-[#F7F5F0] placeholder:text-[#A9A4B2] focus:outline-none focus:border-[#F5B731]/60"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setReportTarget(null)}
-                className="flex-1 py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-[#E5E7EB] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!reportReason.trim() || submittingReport}
-                onClick={async () => {
-                  if (!reportTarget || !reportReason.trim()) return;
-                  setSubmittingReport(true);
-                  try {
-                    await submitChatReport({
-                      reporter: user,
-                      source: 'world',
-                      targetUid: reportTarget.senderUid,
-                      targetName: reportTarget.senderName,
-                      messageId: reportTarget.id,
-                      messageText: reportTarget.text,
-                      reason: reportReason.trim(),
-                    });
-                    setReportTarget(null);
-                    setReportReason('');
-                    onToast?.('Report submitted to moderators.');
-                  } catch (err) {
-                    onToast?.(err instanceof Error ? err.message : 'Failed to submit report.');
-                  } finally {
-                    setSubmittingReport(false);
-                  }
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#140E07] text-xs font-extrabold cursor-pointer disabled:opacity-50"
-              >
-                {submittingReport ? 'Submitting...' : 'Submit Report'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <VoiceControlsModal
+        open={voiceControlsOpen}
+        onClose={() => setVoiceControlsOpen(false)}
+        currentUserId={user.uid}
+        voiceTransport={voice.voiceTransport}
+        rtcPeerCount={voice.rtcPeerCount}
+        micActive={voice.micActive}
+        speakerMuted={voice.speakerMuted}
+        localVolume={voice.localVolume}
+        outputVolume={voice.outputVolume}
+        peerVolumes={voice.peerVolumes}
+        locallyMutedUserIds={voice.locallyMutedUserIds}
+        audioProcessing={voice.audioProcessing}
+        audioDevices={voice.audioDevices}
+        selectedInputId={voice.selectedInputId}
+        participants={[
+          ...voice.roomState.seats.map((s) => ({
+            userId: s.userId,
+            displayName: s.displayName,
+            photoURL: s.photoURL,
+            seatIndex: s.seatIndex,
+            muted: s.muted,
+            speaking: s.speaking,
+          })),
+          ...voiceListeners.map((p) => ({
+            userId: p.userId,
+            displayName: p.displayName,
+            photoURL: p.photoURL,
+          })),
+        ]}
+        canModerate={isGlobalVoiceSuperAdmin}
+        onToggleMic={() => void handleToggleServerMic()}
+        onToggleSpeaker={() => voice.toggleSpeaker()}
+        onChangeOutputVolume={voice.setOutputVolume}
+        onChangeUserVolume={voice.setUserVolume}
+        onToggleLocalMuteUser={voice.toggleLocalMuteUser}
+        onUpdateAudioProcessing={(partial) => void voice.updateAudioProcessing(partial)}
+        onSelectInputDevice={(deviceId) => void voice.setInputDevice(deviceId)}
+        onRefreshDevices={() => void voice.refreshAudioDevices()}
+        onMuteAllSeats={() => {
+          voice.moderateMuteAll();
+          onToast?.('Muted all other mics in Live Server Voice.');
+        }}
+      />
     </div>
   );
 }

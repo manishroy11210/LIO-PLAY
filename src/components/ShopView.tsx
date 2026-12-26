@@ -6,8 +6,10 @@ import {
   Crown,
   Flame,
   Gem,
+  Gift,
   Heart,
   IdCard,
+  MessageCircle,
   Mic,
   Radio,
   Shield,
@@ -17,8 +19,16 @@ import {
   BookOpen,
   Zap,
 } from 'lucide-react';
-import { TOP_UP_PACKS } from '../lib/catalog';
-import { SHOP_ITEMS, type ShopCategory, type ShopItem, type UserExtras } from '../lib/shopCatalog';
+import {
+  SHOP_ITEMS,
+  type DecorationSubSection,
+  type ItemsSubSection,
+  type RelationshipSubSection,
+  type ShopCategory,
+  type ShopItem,
+  type UserExtras,
+  type VoiceRoomSubSection,
+} from '../lib/shopCatalog';
 import type { UserAccount } from '../types';
 import { LioCoinIcon } from './LioCoinIcon';
 
@@ -38,7 +48,7 @@ const TABS: Array<{ id: ShopCategory; label: string }> = [
   { id: 'decorations', label: 'Decorations' },
   { id: 'voiceroom', label: 'Voice Room' },
   { id: 'items', label: 'Items' },
-  { id: 'currency', label: 'Lio Coin' },
+  { id: 'family_item', label: 'Family Item' },
 ];
 
 function renderShopIcon(iconKey: ShopItem['iconKey']) {
@@ -95,10 +105,29 @@ export function ShopView({
   onEquipItem,
 }: ShopViewProps) {
   const [category, setCategory] = useState<ShopCategory>(initialCategory);
+  const [relationshipSection, setRelationshipSection] = useState<RelationshipSubSection>('ring');
+  const [decorationSection, setDecorationSection] = useState<DecorationSubSection>('frame');
+  const [voiceRoomSection, setVoiceRoomSection] = useState<VoiceRoomSubSection>('entry_effect');
+  const [itemsSection, setItemsSection] = useState<ItemsSubSection>('red_packet');
   const [buyingId, setBuyingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const items = SHOP_ITEMS.filter((item) => item.category === category);
+  const items = SHOP_ITEMS.filter((item) => {
+    if (item.category !== category) return false;
+    if (category === 'relationship') {
+      return (item.section ?? 'ring') === relationshipSection;
+    }
+    if (category === 'decorations') {
+      return (item.section ?? 'frame') === decorationSection;
+    }
+    if (category === 'voiceroom') {
+      return (item.section ?? 'entry_effect') === voiceRoomSection;
+    }
+    if (category === 'items') {
+      return (item.section ?? 'red_packet') === itemsSection;
+    }
+    return true;
+  });
 
   const handleBuy = async (item: ShopItem) => {
     if (!user) {
@@ -124,7 +153,9 @@ export function ShopView({
   const isEquipped = (item: ShopItem) =>
     extras.equippedFrameId === item.id ||
     extras.equippedRingId === item.id ||
-    extras.equippedEffectId === item.id;
+    extras.equippedEffectId === item.id ||
+    extras.equippedChatBubbleId === item.id ||
+    extras.equippedRoomBubbleId === item.id;
 
   return (
     <div className="space-y-5 pb-24 md:pb-12 max-w-4xl mx-auto">
@@ -189,43 +220,178 @@ export function ShopView({
         })}
       </div>
 
+      {category === 'relationship' && (
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#24191F] border border-white/10">
+          {(
+            [
+              { id: 'ring', label: 'Ring', Icon: Gem },
+              { id: 'bff', label: 'BFF', Icon: Heart },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = relationshipSection === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setRelationshipSection(id);
+                  setNotice(null);
+                }}
+                className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#F5B731] text-[#140E07]'
+                    : 'text-[#C9C3D1] hover:text-[#F7F5F0] hover:bg-white/5'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {category === 'decorations' && (
+        <div className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-[#24191F] border border-white/10">
+          {(
+            [
+              { id: 'frame', label: 'Frame', Icon: Shield },
+              { id: 'chat_bubble', label: 'Chat Bubble', Icon: MessageCircle },
+              { id: 'profile_effect', label: 'Profile Effect', Icon: Sparkles },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = decorationSection === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setDecorationSection(id);
+                  setNotice(null);
+                }}
+                className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#F5B731] text-[#140E07]'
+                    : 'text-[#C9C3D1] hover:text-[#F7F5F0] hover:bg-white/5'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {category === 'voiceroom' && (
+        <div className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-[#24191F] border border-white/10">
+          {(
+            [
+              { id: 'entry_effect', label: 'Entry Effect', Icon: Radio },
+              { id: 'room_bubble', label: 'Room Bubble', Icon: MessageCircle },
+              { id: 'room_themes', label: 'Room Themes', Icon: Star },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = voiceRoomSection === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setVoiceRoomSection(id);
+                  setNotice(null);
+                }}
+                className={`min-h-[40px] px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#F5B731] text-[#140E07]'
+                    : 'text-[#C9C3D1] hover:text-[#F7F5F0] hover:bg-white/5'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {category === 'items' && (
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#24191F] border border-white/10">
+          {(
+            [
+              { id: 'red_packet', label: 'Red Packet', Icon: Gift },
+              { id: 'visitor_card', label: 'Visitor Card', Icon: IdCard },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = itemsSection === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setItemsSection(id);
+                  setNotice(null);
+                }}
+                className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#F5B731] text-[#140E07]'
+                    : 'text-[#C9C3D1] hover:text-[#F7F5F0] hover:bg-white/5'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {notice && (
         <div className="rounded-2xl bg-[#2EC4B6]/15 border border-[#2EC4B6]/30 px-4 py-3 text-xs text-[#7AE5DB]">
           {notice}
         </div>
       )}
 
-      {category === 'currency' ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {TOP_UP_PACKS.map((pack) => (
-            <div
-              key={pack.id}
-              className="rounded-2xl bg-[#24191F] border border-white/8 p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#A9A4B2]">{pack.label}</span>
-                  {pack.highlight && (
-                    <span className="text-[#F5B731] font-semibold">{pack.highlight}</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <LioCoinIcon size="lg" />
-                  <span className="font-display text-2xl font-bold text-[#F7F5F0] tabular-nums">
-                    {(pack.coins + pack.bonusCoins).toLocaleString()}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#A9A4B2]">Lio Coin Pack</p>
-              </div>
-              <button
-                onClick={() => (user ? onOpenWallet() : onSignIn())}
-                className="min-h-[42px] w-full rounded-xl bg-[#F5B731] text-[#140E07] text-xs font-bold cursor-pointer tabular-nums"
-              >
-                Open Store · ₹{pack.priceInr.toLocaleString()}
-              </button>
+      {items.length === 0 ? (
+        (() => {
+          const sectionName =
+            category === 'relationship'
+              ? relationshipSection === 'ring'
+                ? 'Ring'
+                : 'BFF'
+              : category === 'decorations'
+                ? decorationSection === 'frame'
+                  ? 'Frame'
+                  : decorationSection === 'chat_bubble'
+                    ? 'Chat Bubble'
+                    : 'Profile Effect'
+                : category === 'voiceroom'
+                  ? voiceRoomSection === 'entry_effect'
+                    ? 'Entry Effect'
+                    : voiceRoomSection === 'room_bubble'
+                      ? 'Room Bubble'
+                      : 'Room Themes'
+                  : category === 'items'
+                    ? itemsSection === 'red_packet'
+                      ? 'Red Packet'
+                      : 'Visitor Card'
+                    : category === 'family_item'
+                      ? 'Family Item'
+                      : null;
+          return (
+            <div className="rounded-3xl bg-[#24191F] border border-white/8 p-12 text-center space-y-2">
+              <ShoppingBag className="w-10 h-10 text-[#A9A4B2] mx-auto" />
+              <h2 className="font-display text-lg font-semibold text-[#F7F5F0]">
+                {sectionName ? `No ${sectionName} items available` : 'No items available'}
+              </h2>
+              <p className="text-xs text-[#A9A4B2]">
+                {sectionName
+                  ? `There are currently no items in the ${sectionName} section.`
+                  : 'There are currently no items in this shop category.'}
+              </p>
             </div>
-          ))}
-        </div>
+          );
+        })()
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
           {items.map((item) => {

@@ -50,18 +50,90 @@ export interface WeeklyMilestone {
 }
 
 export const WEEKLY_ACTIVENESS_MILESTONES: WeeklyMilestone[] = [
-  { target: 8000, label: '8.0K', minLevel: 1, rewardText: 'Normal Chest', chests: ['normal'] },
-  { target: 24000, label: '24.0K', minLevel: 1, rewardText: 'Normal + Advanced', chests: ['normal', 'advanced'] },
-  { target: 60000, label: '60.0K', minLevel: 1, rewardText: 'Normal + Advanced + Rare', chests: ['normal', 'advanced', 'rare'] },
-  { target: 120000, label: '120.0K', minLevel: 1, rewardText: 'Normal ×2 + Advanced ×2 + Rare', chests: ['normal', 'normal', 'advanced', 'advanced', 'rare'] },
-  { target: 280000, label: '280.0K', minLevel: 8, rewardText: 'Normal ×2 + Advanced ×2 + Super', chests: ['normal', 'normal', 'advanced', 'advanced', 'super'] },
+  { target: 10000, label: '10K', minLevel: 1, rewardText: 'Normal Chest', chests: ['normal'] },
+  { target: 30000, label: '30K', minLevel: 1, rewardText: 'Advanced Chest', chests: ['advanced'] },
+  { target: 100000, label: '100K', minLevel: 1, rewardText: 'Rare Chest', chests: ['rare'] },
+  { target: 180000, label: '180K', minLevel: 1, rewardText: 'Super Chest', chests: ['super'] },
 ];
 
-export const CHEST_META: Record<ChestKind, { label: string; color: string; bg: string; coinsMin: number; coinsMax: number; silverMin: number; silverMax: number; barrier: number; steal: number }> = {
-  normal: { label: 'Normal Chest', color: '#D97706', bg: 'from-[#FEF3C7] to-[#FDE68A]', coinsMin: 50, coinsMax: 160, silverMin: 20, silverMax: 60, barrier: 1, steal: 0 },
-  advanced: { label: 'Advanced Chest', color: '#2563EB', bg: 'from-[#DBEAFE] to-[#BFDBFE]', coinsMin: 180, coinsMax: 420, silverMin: 60, silverMax: 160, barrier: 2, steal: 1 },
-  rare: { label: 'Rare Chest', color: '#7C3AED', bg: 'from-[#EDE9FE] to-[#DDD6FE]', coinsMin: 450, coinsMax: 950, silverMin: 140, silverMax: 320, barrier: 3, steal: 1 },
-  super: { label: 'Super Chest', color: '#DB2777', bg: 'from-[#FCE7F3] to-[#FBCFE8]', coinsMin: 900, coinsMax: 2200, silverMin: 288, silverMax: 588, barrier: 5, steal: 2 },
+export const CHEST_META: Record<
+  ChestKind,
+  {
+    label: string;
+    shortLabel: string;
+    imageUrl: string;
+    color: string;
+    bg: string;
+    openingTimeMs: number;
+    openCoinCost: number;
+    coinsMin: number;
+    coinsMax: number;
+    silverMin: number;
+    silverMax: number;
+    barrier: number;
+    steal: number;
+  }
+> = {
+  normal: {
+    label: 'Normal Chest',
+    shortLabel: 'Normal',
+    imageUrl: '/assets/chests/chest-normal.png',
+    color: '#2563EB',
+    bg: 'from-[#EFF6FF] to-[#DBEAFE]',
+    openingTimeMs: 10 * 60 * 1000, // 10 minutes
+    openCoinCost: 2000,
+    coinsMin: 50,
+    coinsMax: 160,
+    silverMin: 20,
+    silverMax: 60,
+    barrier: 1,
+    steal: 0,
+  },
+  advanced: {
+    label: 'Advanced Chest',
+    shortLabel: 'Advanced',
+    imageUrl: '/assets/chests/chest-advanced.png',
+    color: '#D97706',
+    bg: 'from-[#FEF3C7] to-[#FDE68A]',
+    openingTimeMs: 25 * 60 * 1000, // 25 minutes
+    openCoinCost: 8000,
+    coinsMin: 180,
+    coinsMax: 420,
+    silverMin: 60,
+    silverMax: 160,
+    barrier: 2,
+    steal: 1,
+  },
+  rare: {
+    label: 'Rare Chest',
+    shortLabel: 'Rare',
+    imageUrl: '/assets/chests/chest-rare.png',
+    color: '#7C3AED',
+    bg: 'from-[#EDE9FE] to-[#DDD6FE]',
+    openingTimeMs: 40 * 60 * 1000, // 40 minutes
+    openCoinCost: 20000,
+    coinsMin: 450,
+    coinsMax: 950,
+    silverMin: 140,
+    silverMax: 320,
+    barrier: 3,
+    steal: 1,
+  },
+  super: {
+    label: 'Super Chest',
+    shortLabel: 'Super',
+    imageUrl: '/assets/chests/chest-super.png',
+    color: '#DB2777',
+    bg: 'from-[#FCE7F3] to-[#FBCFE8]',
+    openingTimeMs: 60 * 60 * 1000, // 1 hour
+    openCoinCost: 50000,
+    coinsMin: 900,
+    coinsMax: 2200,
+    silverMin: 288,
+    silverMax: 588,
+    barrier: 5,
+    steal: 2,
+  },
 };
 
 export interface FamilyTaskDef {
@@ -116,7 +188,7 @@ export interface GachaRewardItem {
 }
 
 export const GACHA_CATEGORY_LABELS: Record<GachaItemCategory, string> = {
-  silver_coin: 'Family Coin',
+  silver_coin: 'Silver Coin',
   lio_coin: 'Lio Coin',
   chest: 'Chest',
   gift: 'Gift Card',
@@ -132,31 +204,8 @@ export const GACHA_CATEGORY_LABELS: Record<GachaItemCategory, string> = {
 };
 
 export const FAMILY_GACHA_REWARDS: GachaRewardItem[] = [
-  // Main rewards (Medium / Advanced / Super — exact match to screenshot)
   { id: 'fund_50', name: 'Lio Coin 20/288/588', category: 'lio_coin', emoji: '🪙', amount: 20, rarity: 'common', tier: 'all', weight: 14 },
-  { id: 'silver_20', name: 'Family Coins 20/288/588', category: 'silver_coin', emoji: '🪙', amount: 20, rarity: 'common', tier: 'all', weight: 20 },
-  { id: 'chest_normal', name: 'Normal Chest', category: 'chest', emoji: '🧰', amount: 1, rarity: 'common', tier: 'all', chestKind: 'normal', weight: 12 },
-  { id: 'chest_advanced', name: 'Advanced Chest', category: 'chest', emoji: '👑', amount: 1, rarity: 'rare', tier: 'all', chestKind: 'advanced', weight: 7 },
-  { id: 'gift_loveya', name: 'Loveya', category: 'gift', emoji: '💋', amount: 1, rarity: 'common', tier: 'all', coinValue: 20, charmValue: 30, weight: 8 },
-  { id: 'gift_boba', name: 'Bubble Tea', category: 'gift', emoji: '🧋', amount: 1, rarity: 'common', tier: 'all', coinValue: 100, charmValue: 150, weight: 8 },
-  { id: 'gift_bottle', name: 'Wish Bottle', category: 'gift', emoji: '🫙', amount: 1, rarity: 'rare', tier: 'all', coinValue: 300, charmValue: 450, weight: 6 },
-  { id: 'gift_heart', name: 'Heart', category: 'gift', emoji: '💖', amount: 1, rarity: 'common', tier: 'all', coinValue: 50, charmValue: 75, weight: 9 },
-  { id: 'steal_attempt', name: 'Stealing Attempts', category: 'steal', emoji: '💰', amount: 1, rarity: 'rare', tier: 'all', weight: 10 },
-  { id: 'barrier_plus', name: 'Barrier', category: 'barrier', emoji: '🛡️', amount: 2, rarity: 'rare', tier: 'all', weight: 10 },
-  { id: 'gift_burger', name: 'Hamburger 1/3/7days', category: 'gift', emoji: '🍔', amount: 1, rarity: 'common', tier: 'all', coinValue: 80, charmValue: 120, weight: 6 },
-  { id: 'gift_fountain', name: 'Musical Fountain 1/3/7days', category: 'gift', emoji: '⛲', amount: 1, rarity: 'epic', tier: 'all', coinValue: 1000, charmValue: 1600, weight: 3 },
-  { id: 'bubble_ocean', name: 'Dreamy Ocean 1/3days', category: 'chat_bubble', emoji: '💬', amount: 1, rarity: 'epic', tier: 'all', weight: 4 },
-  { id: 'frame_wheel', name: 'Wheel of Fortune 1/3/7days', category: 'frame', emoji: '🎡', amount: 1, rarity: 'epic', tier: 'all', weight: 4 },
-  { id: 'card_boat', name: 'Paper Boat 1/3days', category: 'moments_card', emoji: '⛵', amount: 1, rarity: 'rare', tier: 'all', weight: 4 },
-  { id: 'entry_crystal', name: 'Crystal 1/3/7days', category: 'entry', emoji: '✨', amount: 1, rarity: 'legendary', tier: 'all', weight: 3 },
-  { id: 'frame_courage', name: 'Symbol Of Courage', category: 'frame', emoji: '🛡️', amount: 1, rarity: 'epic', tier: 'all', weight: 5 },
-  // Lv 8+ Super Gacha exclusives (exact match to screenshot)
-  { id: 'chest_rare', name: 'Rare Chest', category: 'chest', emoji: '💎', amount: 1, rarity: 'epic', tier: 'super', chestKind: 'rare', weight: 7 },
-  { id: 'gift_star', name: 'Jackaroo Star', category: 'gift', emoji: '🌟', amount: 1, rarity: 'epic', tier: 'super', coinValue: 1500, charmValue: 2400, weight: 6 },
-  { id: 'gift_fireworks', name: 'Fireworks', category: 'gift', emoji: '🎆', amount: 1, rarity: 'epic', tier: 'super', coinValue: 2500, charmValue: 4000, weight: 6 },
-  { id: 'room_bubble_waves', name: 'Glowing Waves 1/3/7days', category: 'room_bubble', emoji: '🌊', amount: 1, rarity: 'legendary', tier: 'super', weight: 4 },
-  { id: 'title_noble', name: 'Noble 7/15days', category: 'title', emoji: '🎖️', amount: 1, rarity: 'legendary', tier: 'super', weight: 3 },
-  { id: 'ring_ice_fire', name: 'Ice and Fire Ring', category: 'ring', emoji: '💍', amount: 1, rarity: 'legendary', tier: 'super', weight: 2 },
+  { id: 'silver_20', name: 'Silver Coin 20/288/588', category: 'silver_coin', emoji: '🪙', amount: 20, rarity: 'common', tier: 'all', weight: 20 },
 ];
 
 export const GACHA_TIERS = {
@@ -174,16 +223,7 @@ export interface FamilyGiftOption {
   tagline: string;
 }
 
-export const FAMILY_GIFTS: FamilyGiftOption[] = [
-  { id: 'love_u', name: 'Love U', emoji: '💋', cost: 20, charm: 4, tagline: "You're the best! Muah!" },
-  { id: 'heart', name: 'Heart', emoji: '💖', cost: 50, charm: 10, tagline: 'Sending warm family vibes!' },
-  { id: 'bubble_tea', name: 'Bubble Tea', emoji: '🧋', cost: 100, charm: 20, tagline: 'Sweet treat for the fam!' },
-  { id: 'wish_bottle', name: 'Wish Bottle', emoji: '🫙', cost: 300, charm: 60, tagline: 'May our family shine!' },
-  { id: 'peacock_family', name: 'Mor Pankh', emoji: '🦚', cost: 500, charm: 100, tagline: 'Aura of grace!' },
-  { id: 'musical_fountain', name: 'Musical Fountain', emoji: '⛲', cost: 1000, charm: 200, tagline: 'Celebration melody!' },
-  { id: 'fireworks', name: 'Fireworks', emoji: '🎆', cost: 2500, charm: 500, tagline: 'Light up the sky!' },
-  { id: 'maharaja_palace', name: 'Maharaja Palace', emoji: '🏰', cost: 4000, charm: 800, tagline: 'Supreme prestige!' },
-];
+export const FAMILY_GIFTS: FamilyGiftOption[] = [];
 
 export interface FamilyShopItem {
   id: string;

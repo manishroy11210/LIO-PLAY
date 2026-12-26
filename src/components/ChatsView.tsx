@@ -4,7 +4,6 @@ import {
   Check,
   CheckCheck,
   Copy,
-  Globe,
   MessageSquare,
   Plus,
   QrCode,
@@ -62,7 +61,7 @@ interface ChatsViewProps {
   onOpenPartner?: () => void;
   onOpenUserProfile?: (target: { uid: string; displayName: string; photoURL?: string }) => void;
   onOpenDirectChat?: (target: { uid: string; displayName: string; photoURL?: string; shortId?: string }) => void;
-  onOpenMultiplayerHub?: (tab: 'chat' | 'games' | 'voice' | 'online') => void;
+  onOpenMultiplayerHub?: (tab: 'games' | 'voice' | 'online') => void;
   onToast?: (msg: string) => void;
   onClaimWelcomeRedPacket?: () => Promise<{
     success: boolean;
@@ -153,37 +152,39 @@ export function ChatsView({
   const [supportMessages, setSupportMessages] = useState<SupportTicket[]>([]);
 
   useEffect(() => {
-    if (!user) {
+    const uid = user?.uid;
+    if (!uid) {
       setClaimedRedPacket(false);
       setSupportMessages([]);
       return;
     }
     let active = true;
-    isWelcomeRedPacketClaimed(user.uid).then((claimed) => {
+    isWelcomeRedPacketClaimed(uid).then((claimed) => {
       if (active) setClaimedRedPacket(claimed);
     });
-    const unsubTickets = subscribeMySupportTickets(user.uid, (tickets) => {
+    const unsubTickets = subscribeMySupportTickets(uid, (tickets) => {
       if (active) setSupportMessages(tickets);
     });
     return () => {
       active = false;
       unsubTickets();
     };
-  }, [user]);
+  }, [user?.uid]);
 
   const loadFriends = useCallback(async () => {
-    if (!user) {
+    const uid = user?.uid;
+    if (!uid) {
       setConnections([]);
       return;
     }
     setLoadingFriends(true);
     try {
-      const list = await fetchFriendConnections(user.uid);
+      const list = await fetchFriendConnections(uid);
       setConnections(list);
     } finally {
       setLoadingFriends(false);
     }
-  }, [user]);
+  }, [user?.uid]);
 
   useEffect(() => {
     loadFriends();
@@ -1259,36 +1260,6 @@ export function ChatsView({
           )}
         </div>
       </div>
-
-      {/* Pinned World Chat (Sabke Saath — Live Multiplayer Lobby) */}
-      {onOpenMultiplayerHub && (
-        <button
-          type="button"
-          onClick={() => onOpenMultiplayerHub('chat')}
-          className="w-full rounded-3xl bg-gradient-to-r from-[#112A30] via-[#17363E] to-[#112432] text-[#F7F5F0] px-4 py-3.5 flex items-center justify-between gap-3.5 shadow-lg border border-[#2EC4B6]/45 hover:border-[#5EEAD4]/80 transition-all text-left cursor-pointer relative overflow-hidden"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="relative shrink-0 w-13 h-13 rounded-full bg-gradient-to-br from-[#2EC4B6] via-[#0D9488] to-[#0F766E] flex items-center justify-center ring-2 ring-[#5EEAD4]/70 shadow">
-              <Globe className="w-6 h-6 text-white" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-[#112A30]" />
-            </div>
-            <div className="min-w-0 space-y-1">
-              <p className="text-[15px] font-black text-[#F7F5F0] truncate flex items-center gap-2">
-                World Chat (Sabke Saath)
-                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-extrabold leading-none">
-                  LIVE
-                </span>
-              </p>
-              <p className="text-xs text-[#99F6E4]/85 truncate">
-                All users chat, play Tic-Tac-Toe, Dice &amp; Quiz together
-              </p>
-            </div>
-          </div>
-          <span className="px-2.5 py-1 rounded-full bg-[#2EC4B6]/20 border border-[#5EEAD4]/40 text-[#99F6E4] text-[10px] font-extrabold shrink-0">
-            Join
-          </span>
-        </button>
-      )}
 
       {/* Pinned Official Message from Lio Bhai (Official) */}
       <button

@@ -35,7 +35,6 @@ import {
   CHEST_META,
   CREST_GRADIENTS,
   FAMILY_GACHA_REWARDS,
-  FAMILY_GIFTS,
   FAMILY_TASKS,
   FAMILY_TITLE_OPTIONS,
   GACHA_TIERS,
@@ -78,7 +77,13 @@ import {
   FamilyShopModal,
   FamilyStealModal,
 } from './FamilyModals';
-import { getWeeklyActivenessTier, WEEKLY_ACTIVENESS_TIERS } from '../lib/dateKeys';
+import {
+  getCurrentWeekKey,
+  getPreviousWeekKey,
+  getTimeUntilMondayMidnightLabel,
+  getWeeklyActivenessTier,
+  WEEKLY_ACTIVENESS_TIERS,
+} from '../lib/dateKeys';
 import { FamilyTagBadge } from './FamilyTagBadge';
 import { GiftComboButton } from './GiftComboButton';
 import { GiftIcon } from './GiftIcon';
@@ -180,16 +185,9 @@ export function FamilyView({
   onToast,
 }: FamilyViewProps) {
   const family = social.family;
-  const allFamilyGifts: ExtendedFamilyGiftOption[] = useMemo(() => {
-    const base: ExtendedFamilyGiftOption[] = FAMILY_GIFTS.map((fg) => {
-      const match = GIFTS.find((g) => g.name.toLowerCase() === fg.name.toLowerCase());
-      return { ...fg, catalogGiftId: match?.id };
-    });
-    const seen = new Set(base.map((b) => b.name.toLowerCase()));
-    for (const g of GIFTS) {
-      if (seen.has(g.name.toLowerCase())) continue;
-      seen.add(g.name.toLowerCase());
-      base.push({
+  const allFamilyGifts: ExtendedFamilyGiftOption[] = useMemo(
+    () =>
+      GIFTS.map((g) => ({
         id: g.id,
         name: g.name,
         emoji: g.emoji || '🎁',
@@ -197,10 +195,9 @@ export function FamilyView({
         charm: g.charmValue,
         tagline: g.hindiTag || `${g.name} Gift`,
         catalogGiftId: g.id,
-      });
-    }
-    return base;
-  }, []);
+      })),
+    [],
+  );
 
   const [familyDiscoverSearch, setFamilyDiscoverSearch] = useState('');
   const [discoverModalOpen, setDiscoverModalOpen] = useState(false);
@@ -220,7 +217,7 @@ export function FamilyView({
   const [giftPickerTab, setGiftPickerTab] = useState<'gifts' | 'package'>('gifts');
   const [giftQty, setGiftQty] = useState(1);
   const [selectedGift, setSelectedGift] = useState<ExtendedFamilyGiftOption>(
-    () => allFamilyGifts[0] || FAMILY_GIFTS[0],
+    () => allFamilyGifts[0],
   );
   const [selectedPackageId, setSelectedPackageId] = useState<string | null>(null);
   const [sendingGift, setSendingGift] = useState(false);
@@ -234,12 +231,14 @@ export function FamilyView({
   const [chatInput, setChatInput] = useState('');
   const [emojiTrayOpen, setEmojiTrayOpen] = useState(false);
   const [chestResult, setChestResult] = useState<{
+    kind: ChestKind;
     label: string;
     coins: number;
     silver: number;
     barrier: number;
     steal: number;
   } | null>(null);
+  const [inspectingChest, setInspectingChest] = useState<FamilyChestItem | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
   const [memberRankTab, setMemberRankTab] = useState<MemberRankTab>('contribution');
   const [memberMetric, setMemberMetric] = useState<'coin' | 'activeness'>('coin');
@@ -269,9 +268,16 @@ export function FamilyView({
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const didMoveRef = useRef(false);
 
+  const [weekClockTick, setWeekClockTick] = useState(0);
+
   useEffect(() => {
     setViewMode(initialView);
   }, [initialView]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setWeekClockTick((t) => t + 1), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const resolveMemberLiveRoom = (uid?: string): VoiceRoom | null => {
     if (!uid) return null;
@@ -332,7 +338,19 @@ export function FamilyView({
     [extras?.giftPackage],
   );
   const gachaCards = family.gachaCards ?? 1;
-  const weeklyAct = family.weeklyActiveness ?? 0;
+  void weekClockTick;
+  const currentWeekKey = getCurrentWeekKey();
+  const isCurrentWeek = !family.weekKey || family.weekKey === currentWeekKey;
+  const weeklyAct = isCurrentWeek ? Math.max(0, Number(family.weeklyActiveness ?? 0)) : 0;
+  const effectiveClaimedWeeklyChests = isCurrentWeek ? (family.claimedWeeklyChests ?? []) : [];
+  const weekResetCountdown = getTimeUntilMondayMidnightLabel();
+  const nextWeeklyChest = WEEKLY_ACTIVENESS_MILESTONES.find((m) => weeklyAct < m.target) || null;
+  const maxWeeklyTarget =
+    WEEKLY_ACTIVENESS_MILESTONES[WEEKLY_ACTIVENESS_MILESTONES.length - 1]?.target ?? 200000;
+  const weeklyPercent = Math.min(
+    100,
+    Math.round((weeklyAct / Math.max(1, nextWeeklyChest ? nextWeeklyChest.target : maxWeeklyTarget)) * 100),
+  );
   const activeWeekTagRaw = family.weeklyTierTag === 'ROYAL' ? 'GOLD' : family.weeklyTierTag;
   const activeWeekTier =
     (activeWeekTagRaw && WEEKLY_ACTIVENESS_TIERS.find((t) => t.tag === activeWeekTagRaw)) ||
@@ -655,6 +673,27 @@ export function FamilyView({
     onToast(`Family "${cleanName}" created!`);
   };
 
+  const buildWeeklyActivenessPatch = (f: FamilyState, gain: number): Partial<FamilyState> => {
+    const curWeek = getCurrentWeekKey();
+    const prevWeek = getPreviousWeekKey();
+    const sameWeek = !f.weekKey || f.weekKey === curWeek;
+    const safeGain = Math.max(0, Math.floor(gain));
+    if (sameWeek) {
+      return {
+        weeklyActiveness: Math.max(0, Number(f.weeklyActiveness ?? 0)) + safeGain,
+        weekKey: curWeek,
+      };
+    }
+    const prevAct = f.weekKey === prevWeek ? Math.max(0, Number(f.weeklyActiveness ?? 0)) : 0;
+    return {
+      weeklyActiveness: safeGain,
+      lastWeekActiveness: prevAct,
+      weeklyTierTag: getWeeklyActivenessTier(prevAct).tag,
+      claimedWeeklyChests: [],
+      weekKey: curWeek,
+    };
+  };
+
   // Donate Lio Coin into Family Fund
   const handleDonate = async () => {
     if (!user) return onSignIn();
@@ -670,7 +709,7 @@ export function FamilyView({
         (f) => ({
           treasuryCoins: f.treasuryCoins + donateAmount,
           activeness: f.activeness + actGain * 10,
-          weeklyActiveness: (f.weeklyActiveness ?? f.activeness) + actGain * 10,
+          ...buildWeeklyActivenessPatch(f, actGain * 10),
           growthPoints: (f.growthPoints ?? 0) + actGain,
           dailyActiveness: Math.min(100, f.dailyActiveness + 20),
         }),
@@ -752,7 +791,7 @@ export function FamilyView({
     updateFamily(
       (f) => ({
         activeness: f.activeness + 50,
-        weeklyActiveness: (f.weeklyActiveness ?? f.activeness) + 50,
+        ...buildWeeklyActivenessPatch(f, 50),
         growthPoints: (f.growthPoints ?? 0) + 5,
       }),
       { text: `${user.displayName} cheered for the family (+50 Activeness)!`, kind: 'task' },
@@ -856,7 +895,7 @@ export function FamilyView({
             const prevProg = f.taskProgress ?? taskProgress;
             return {
               activeness: f.activeness + actGain,
-              weeklyActiveness: (f.weeklyActiveness ?? f.activeness) + actGain,
+              ...buildWeeklyActivenessPatch(f, actGain),
               growthPoints: (f.growthPoints ?? 0) + actGain,
               dailyActiveness: Math.min(100, f.dailyActiveness + 15),
               taskProgress: {
@@ -944,7 +983,7 @@ export function FamilyView({
           const prevProg = f.taskProgress ?? taskProgress;
           return {
             activeness: f.activeness + actGain,
-            weeklyActiveness: (f.weeklyActiveness ?? f.activeness) + actGain,
+            ...buildWeeklyActivenessPatch(f, actGain),
             growthPoints: (f.growthPoints ?? 0) + actGain,
             dailyActiveness: Math.min(100, f.dailyActiveness + 15),
             taskProgress: {
@@ -1043,7 +1082,7 @@ export function FamilyView({
           const prevProg = f.taskProgress ?? taskProgress;
           return {
             activeness: f.activeness + actGain,
-            weeklyActiveness: (f.weeklyActiveness ?? f.activeness) + actGain,
+            ...buildWeeklyActivenessPatch(f, actGain),
             growthPoints: (f.growthPoints ?? 0) + actGain,
             dailyActiveness: Math.min(100, f.dailyActiveness + 15),
             taskProgress: {
@@ -1088,7 +1127,7 @@ export function FamilyView({
   const handleClaimWeeklyMilestone = (target: number, label: string, kinds: ChestKind[], minLevel: number) => {
     if (family.level < minLevel) return onToast(`Reach Lv.${minLevel} to unlock ${label} milestone.`);
     if (weeklyAct < target) return onToast(`Need ${label} Weekly Activeness first.`);
-    if (family.claimedWeeklyChests.includes(target)) return onToast('Already claimed this week.');
+    if (effectiveClaimedWeeklyChests.includes(target)) return onToast('Already claimed this week.');
     const added: FamilyChestItem[] = kinds.map((k) => ({
       id: makeId('chest'),
       kind: k,
@@ -1096,20 +1135,51 @@ export function FamilyView({
       createdAt: Date.now(),
     }));
     updateFamily(
-      (f) => ({
-        claimedWeeklyChests: [...f.claimedWeeklyChests, target],
-        chests: [...(f.chests ?? []), ...added],
-      }),
+      (f) => {
+        const curWeek = getCurrentWeekKey();
+        const sameWeek = !f.weekKey || f.weekKey === curWeek;
+        return {
+          claimedWeeklyChests: sameWeek ? [...f.claimedWeeklyChests, target] : [target],
+          chests: [...(f.chests ?? []), ...added],
+          weekKey: curWeek,
+        };
+      },
       { text: `${user?.displayName || 'Leader'} claimed ${label} Weekly Chests (${kinds.length})!`, kind: 'chest' },
     );
     onToast(`Unlocked ${kinds.length} chest(s)! Tap Treasury to open.`);
   };
 
-  // Open a Treasury Chest
-  const handleOpenChest = (chest: FamilyChestItem) => {
+  // Open a Treasury Chest (with opening timer & instant open via Lio Coin)
+  const handleOpenChest = (chest: FamilyChestItem, instantWithCoins = false) => {
     const meta = CHEST_META[chest.kind];
+    const now = Date.now();
+    const createdAt = chest.createdAt || now;
+    const elapsed = now - createdAt;
+    const remainingMs = meta.openingTimeMs - elapsed;
+
+    if (remainingMs > 0 && !instantWithCoins) {
+      setInspectingChest(chest);
+      return;
+    }
+
+    if (instantWithCoins) {
+      if (!user) {
+        onSignIn();
+        return;
+      }
+      if (user.coins < meta.openCoinCost) {
+        onToast(`Need ${meta.openCoinCost.toLocaleString()} Lio Coin to open immediately.`);
+        return;
+      }
+      // Deduct coins via onSpendCoins if available
+      if (onSpendCoins) {
+        void onSpendCoins(`Instant Open ${meta.label}`, meta.openCoinCost, 0).catch(() => {});
+      }
+    }
+
     const coins = Math.floor(meta.coinsMin + Math.random() * (meta.coinsMax - meta.coinsMin));
     const silver = Math.floor(meta.silverMin + Math.random() * (meta.silverMax - meta.silverMin));
+    setInspectingChest(null);
     updateFamily(
       (f) => ({
         chests: (f.chests ?? []).filter((c) => c.id !== chest.id),
@@ -1119,7 +1189,7 @@ export function FamilyView({
         stealingAttempts: (f.stealingAttempts ?? 2) + meta.steal,
       }),
       {
-        text: `Opened ${meta.label}: +${coins} Fund, +${silver} Family Lio Coin, +${meta.barrier} Barrier`,
+        text: `Opened ${meta.label}: +${coins} Fund, +${silver} Silver Coin, +${meta.barrier} Barrier`,
         kind: 'chest',
       },
     );
@@ -1129,7 +1199,7 @@ export function FamilyView({
         stealAttempts: prev.stealAttempts + meta.steal,
       }));
     }
-    setChestResult({ label: meta.label, coins, silver, barrier: meta.barrier, steal: meta.steal });
+    setChestResult({ kind: chest.kind, label: meta.label, coins, silver, barrier: meta.barrier, steal: meta.steal });
   };
 
   // Family Gacha Spin:
@@ -1192,7 +1262,7 @@ export function FamilyView({
           name:
             picked.category === 'lio_coin'
               ? `Lio Coin ×${dynamicAmt}`
-              : `Family Coin ×${dynamicAmt}`,
+              : `Silver Coin ×${dynamicAmt}`,
         });
       } else {
         results.push({ ...picked });
@@ -1514,7 +1584,7 @@ export function FamilyView({
           treasuryCoins: f.treasuryCoins + task.fundReward,
           growthPoints: (f.growthPoints ?? 0) + task.growthReward,
           activeness: f.activeness + task.growthReward * 10,
-          weeklyActiveness: (f.weeklyActiveness ?? f.activeness) + task.growthReward * 10,
+          ...buildWeeklyActivenessPatch(f, task.growthReward * 10),
         }),
         {
           text: `Claimed "${task.title}" (+${task.silverReward} silver coin, +${task.fundReward} Fund, +${task.growthReward} Growth)`,
@@ -2000,7 +2070,7 @@ export function FamilyView({
                               />
                             </div>
                             <p className="text-[11px] text-[#64748B] truncate mt-0.5">
-                              Lv.{rf.level} · Leader: {rf.leaderName} · Weekly: {rf.weeklyActiveness.toLocaleString()}
+                              Lv.{rf.level} · Weekly: {rf.weeklyActiveness.toLocaleString()} · Total: {rf.activeness.toLocaleString()}
                             </p>
                           </div>
 
@@ -3051,134 +3121,216 @@ export function FamilyView({
               </div>
             </section>
 
-            {/* Activeness Bar + Conditional Update (Level Up) Button when Activeness is Full */}
-            <section className="bg-white rounded-2xl p-4 shadow-xs space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-1 h-4 rounded-full bg-[#2DD4BF]" />
-                  <span className="text-[15px] font-extrabold">Activeness</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="flex items-center gap-1 text-xs font-bold text-[#6B7280] tabular-nums">
-                    <Flame className="w-3.5 h-3.5 text-[#F97316]" />
-                    {family.activeness.toLocaleString()}/
-                    {nextLevelRow ? nextLevelRow.activenessReq.toLocaleString() : 'MAX'}
-                  </span>
-                  {canLevelUp && nextLevelRow && (
-                    <button
-                      type="button"
-                      onClick={handleUpgradeLevel}
-                      className="px-3.5 py-1 rounded-full text-xs font-extrabold cursor-pointer bg-gradient-to-r from-[#34D399] to-[#10B981] text-white shadow animate-pulse"
-                    >
-                      Update
-                    </button>
-                  )}
-                  {!nextLevelRow && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] text-[10px] font-extrabold">
-                      MAX Lv.12
+            {/* Total Activeness + Activeness Chest + Weekly Activeness (resets Sunday 12:00 AM / Monday) */}
+            <section className="bg-white rounded-2xl p-4 shadow-xs space-y-3.5">
+              {/* 1. Total Activeness */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-1 h-4 rounded-full bg-[#2DD4BF]" />
+                    <span className="text-[15px] font-extrabold">Total Activeness</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="flex items-center gap-1 text-xs font-bold text-[#6B7280] tabular-nums">
+                      <Flame className="w-3.5 h-3.5 text-[#F97316]" />
+                      {family.activeness.toLocaleString()}/
+                      {nextLevelRow ? nextLevelRow.activenessReq.toLocaleString() : 'MAX'}
                     </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="h-2.5 rounded-full bg-[#EEF0F4] overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#F59E0B] via-[#F97316] to-[#FB923C] transition-all"
-                  style={{ width: `${Math.max(4, actPercent)}%` }}
-                />
-              </div>
-
-              {canLevelUp && nextLevelRow && (
-                <p className="text-[11px] font-bold text-[#059669]">
-                  Activeness full! Tap Update to reach Lv.{nextLevelRow.level} ({nextLevelRow.fundReq.toLocaleString()} Family Fund required)
-                </p>
-              )}
-
-              {/* Weekly Activeness Chest Milestones */}
-              <div className="rounded-xl bg-[#FAFBFD] border border-[#EEF0F4] p-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
-                <div className="shrink-0 pr-2 border-r border-[#E5E7EB] text-center">
-                  <p className="text-[10px] text-[#6B7280] font-semibold">Weekly Activeness</p>
-                  <p className="text-lg font-extrabold text-[#1E1E2E] tabular-nums leading-tight">
-                    {formatShortNum(weeklyAct)}
-                  </p>
-                  <p className="text-[9px] text-[#9CA3AF]">Resets Mon 12 AM</p>
-                  <p className="text-[8.5px] font-extrabold text-[#D97706] mt-0.5">
-                    Next Wk: {nextWeekTier.label.replace(' Fam', '')}
-                  </p>
+                    {canLevelUp && nextLevelRow && (
+                      <button
+                        type="button"
+                        onClick={handleUpgradeLevel}
+                        className="px-3.5 py-1 rounded-full text-xs font-extrabold cursor-pointer bg-gradient-to-r from-[#34D399] to-[#10B981] text-white shadow animate-pulse"
+                      >
+                        Update
+                      </button>
+                    )}
+                    {!nextLevelRow && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] text-[10px] font-extrabold">
+                        MAX Lv.12
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 flex-1 justify-around">
+                <div className="h-2.5 rounded-full bg-[#EEF0F4] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#F59E0B] via-[#F97316] to-[#FB923C] transition-all"
+                    style={{ width: `${Math.max(4, actPercent)}%` }}
+                  />
+                </div>
+
+                {canLevelUp && nextLevelRow && (
+                  <p className="text-[11px] font-bold text-[#059669]">
+                    Total Activeness full! Tap Update to reach Lv.{nextLevelRow.level} ({nextLevelRow.fundReq.toLocaleString()} Family Fund required)
+                  </p>
+                )}
+              </div>
+
+              {/* 2. Activeness Chest Milestones (Normal 10K, Advanced 30K, Rare 100K, Super 180K) */}
+              <div className="rounded-xl bg-[#FAFBFD] border border-[#EEF0F4] p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#1E1E2E] flex items-center gap-1.5">
+                    <img
+                      src={CHEST_META.advanced.imageUrl}
+                      alt="Activeness Chest"
+                      className="w-4 h-4 object-contain"
+                    />
+                    <span>Activeness Chest</span>
+                  </span>
+                  <span className="text-[11px] font-bold text-[#6B7280] tabular-nums">
+                    {
+                      effectiveClaimedWeeklyChests.filter((t) =>
+                        WEEKLY_ACTIVENESS_MILESTONES.some((m) => m.target === t),
+                      ).length
+                    }
+                    /{WEEKLY_ACTIVENESS_MILESTONES.length} Claimed
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-2">
                   {WEEKLY_ACTIVENESS_MILESTONES.map((m) => {
+                    const chestKind = m.chests[0] ?? 'normal';
+                    const chestMeta = CHEST_META[chestKind];
                     const reached = weeklyAct >= m.target && family.level >= m.minLevel;
-                    const claimed = family.claimedWeeklyChests.includes(m.target);
+                    const claimed = effectiveClaimedWeeklyChests.includes(m.target);
                     return (
                       <button
                         key={m.target}
                         type="button"
                         onClick={() => handleClaimWeeklyMilestone(m.target, m.label, m.chests, m.minLevel)}
-                        className="flex flex-col items-center gap-1 min-w-[46px] cursor-pointer"
+                        className={`relative rounded-2xl px-1.5 py-2.5 flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                          claimed
+                            ? 'bg-[#DCFCE7] border border-[#86EFAC] opacity-80'
+                            : reached
+                              ? 'bg-[#FEF3C7] ring-2 ring-[#F59E0B] scale-[1.03] shadow-sm'
+                              : 'bg-[#EFF6FE] border border-[#DBEAFE] hover:border-[#93C5FD]'
+                        }`}
                       >
+                        {claimed && (
+                          <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#16A34A] text-white text-[9px] font-black flex items-center justify-center shadow-xs">
+                            ✓
+                          </span>
+                        )}
+                        <div className="w-12 h-11 flex items-center justify-center">
+                          <img
+                            src={chestMeta.imageUrl}
+                            alt={chestMeta.label}
+                            className={`w-11 h-11 object-contain drop-shadow-xs ${
+                              reached && !claimed ? 'animate-pulse' : ''
+                            }`}
+                          />
+                        </div>
+                        <span className="text-[11px] font-extrabold text-[#2B3A4E] leading-none">
+                          {chestMeta.shortLabel}
+                        </span>
                         <span
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg transition-transform ${
+                          className="text-[10px] font-bold tabular-nums leading-none"
+                          style={{ color: reached ? chestMeta.color : '#64748B' }}
+                        >
+                          {m.label}
+                        </span>
+                        <span
+                          className={`mt-0.5 px-1.5 py-[1px] rounded-[4px] text-[8px] font-black uppercase tracking-wide ${
                             claimed
-                              ? 'bg-[#DCFCE7] opacity-65'
+                              ? 'bg-emerald-100 text-emerald-800'
                               : reached
-                                ? 'bg-[#FEF3C7] ring-2 ring-[#F59E0B] scale-105'
-                                : 'bg-[#F3F4F6]'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-gray-100 text-gray-500'
                           }`}
                         >
-                          {claimed ? '✅' : '🎁'}
-                        </span>
-                        <span className="text-[10px] font-bold text-[#4B5563] tabular-nums">
-                          {m.label}
+                          {claimed ? 'Unlocked' : reached ? 'Ready' : 'Lock'}
                         </span>
                       </button>
                     );
                   })}
                 </div>
-              </div>
-            </section>
 
-            {/* Quick Actions (Moved below Activeness: Donation, Gacha, Steal) */}
-            <section className="grid grid-cols-12 gap-2">
-              <button
-                type="button"
-                onClick={() => (user ? setDonateOpen(true) : onSignIn())}
-                className="col-span-6 rounded-2xl bg-white border border-[#FDE68A] p-3 flex items-center justify-between gap-2 shadow-xs text-left cursor-pointer active:scale-[0.98] transition-transform"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-[#FEF3C7] text-[#D97706] flex items-center justify-center shrink-0">
-                    <Wallet className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-[#1E1E2E]">Donation</p>
-                    <p className="text-[10px] text-[#6B7280] truncate tabular-nums">
-                      Fund: {family.treasuryCoins.toLocaleString()}
-                    </p>
+                {/* To Unlock: All weekly chests available to unlock one by one */}
+                <div className="pt-2 border-t border-[#EEF0F4] space-y-1.5">
+                  <p className="text-[11px] font-extrabold text-[#374151]">To Unlock Weekly Chests:</p>
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {WEEKLY_ACTIVENESS_MILESTONES.map((m) => {
+                      const chestKind = m.chests[0] ?? 'normal';
+                      const chestMeta = CHEST_META[chestKind];
+                      const reached = weeklyAct >= m.target && family.level >= m.minLevel;
+                      const claimed = effectiveClaimedWeeklyChests.includes(m.target);
+
+                      return (
+                        <div
+                          key={`unlock_${m.target}`}
+                          className={`shrink-0 rounded-xl px-2 py-1.5 border flex items-center gap-2 ${
+                            claimed
+                              ? 'bg-emerald-50 border-emerald-200 opacity-75'
+                              : reached
+                                ? 'bg-amber-50 border-amber-300 shadow-xs'
+                                : 'bg-gray-50 border-gray-200'
+                          }`}
+                        >
+                          <img src={chestMeta.imageUrl} alt={chestMeta.label} className="w-8 h-8 object-contain" />
+                          <div className="space-y-0.5">
+                            <p className="text-[10px] font-extrabold text-gray-800 leading-none">
+                              {chestMeta.shortLabel} ({m.label})
+                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <span className={`text-[9px] font-black ${claimed ? 'text-emerald-700' : reached ? 'text-amber-700' : 'text-gray-400'}`}>
+                                {claimed ? 'Unlocked' : 'Lock'}
+                              </span>
+                              {!claimed && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClaimWeeklyMilestone(m.target, m.label, m.chests, m.minLevel)}
+                                  className={`px-2 py-0.5 rounded-md text-[9px] font-extrabold text-white cursor-pointer ${
+                                    reached ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-gray-400 hover:bg-gray-500'
+                                  }`}
+                                >
+                                  {reached ? 'Claim' : 'Unlock'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-[#F59E0B] text-white text-[10px] font-extrabold shrink-0">
-                  Donate
-                </span>
-              </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setGachaOpen(true)}
-                className="col-span-3 rounded-2xl bg-white border border-[#BAE6FD] p-2.5 flex flex-col items-center justify-center shadow-xs cursor-pointer active:scale-[0.98] transition-transform"
-              >
-                <span className="text-lg leading-none">🎰</span>
-                <span className="text-[11px] font-extrabold text-[#0284C7] mt-1">Gacha</span>
-              </button>
+              {/* 3. Weekly Activeness (Directly below Activeness Chest — resets Sun 12:00 AM / Mon) */}
+              <div className="rounded-xl bg-[#F0F9FF] border border-[#BAE6FD] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-1 h-4 rounded-full bg-[#0EA5E9]" />
+                    <span className="text-[13px] font-extrabold text-[#0F172A]">
+                      Weekly Activeness
+                    </span>
+                  </div>
+                  <span className="flex items-center gap-1 text-xs font-extrabold text-[#0369A1] tabular-nums">
+                    <Flame className="w-3.5 h-3.5 text-[#0EA5E9]" />
+                    {weeklyAct.toLocaleString()}
+                    <span className="text-[11px] font-semibold text-[#64748B]">
+                      /{formatShortNum(nextWeeklyChest ? nextWeeklyChest.target : maxWeeklyTarget)}
+                    </span>
+                  </span>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setStealOpen(true)}
-                className="col-span-3 rounded-2xl bg-white border border-[#FECDD3] p-2.5 flex flex-col items-center justify-center shadow-xs cursor-pointer active:scale-[0.98] transition-transform"
-              >
-                <span className="text-lg leading-none">⚔️</span>
-                <span className="text-[11px] font-extrabold text-[#E11D48] mt-1">Steal</span>
-              </button>
+                <div className="h-2 rounded-full bg-[#E0F2FE] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] via-[#0EA5E9] to-[#2563EB] transition-all"
+                    style={{ width: `${weeklyAct > 0 ? Math.max(4, weeklyPercent) : 0}%` }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[10px] flex-wrap">
+                  <span className="inline-flex items-center gap-1 text-[#475569] font-semibold">
+                    <RotateCcw className="w-3 h-3 text-[#0284C7]" />
+                    Resets Sunday 12:00 AM (Monday) · {weekResetCountdown} left
+                  </span>
+                  <span className="font-extrabold text-[#B45309]">
+                    Next Wk: {nextWeekTier.label.replace(' Fam', '')}
+                  </span>
+                </div>
+              </div>
             </section>
 
             {/* Treasury: Barrier, Golden Wallet Fund, Silver Family Lio Coin, Chests */}
@@ -3218,28 +3370,46 @@ export function FamilyView({
 
               {/* Chests to Unlock Row */}
               <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pt-1">
-                <div className="shrink-0 pr-3 border-r border-[#EEF0F4] text-center">
-                  <div className="w-12 h-12 rounded-xl bg-[#F3F4F6] flex items-center justify-center text-2xl mx-auto">
-                    🧳
+                <button
+                  type="button"
+                  onClick={() => setBenefitsOpen(true)}
+                  className="shrink-0 pr-3 border-r border-[#EEF0F4] text-center group cursor-pointer"
+                  title="Claim & Add Weekly Chests"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FEF3C7] to-[#FDE68A] border-2 border-dashed border-[#F59E0B] flex items-center justify-center text-amber-700 text-xl mx-auto group-hover:scale-105 transition-transform shadow-xs">
+                    +
                   </div>
-                  <p className="text-[11px] text-[#6B7280] font-semibold mt-1">To Unlock</p>
-                </div>
+                  <p className="text-[11px] text-[#D97706] font-extrabold mt-1">To Unlock</p>
+                </button>
 
                 {chests.length === 0 ? (
-                  <p className="flex-1 text-center text-sm text-[#9CA3AF] font-medium">No chest</p>
+                  <div className="flex-1 flex items-center justify-between px-2">
+                    <p className="text-xs text-[#9CA3AF] font-medium">No chest in progress. Claim weekly activeness chests above!</p>
+                  </div>
                 ) : (
                   chests.map((c) => {
                     const meta = CHEST_META[c.kind];
+                    const now = Date.now();
+                    const createdAt = c.createdAt || now;
+                    const elapsed = now - createdAt;
+                    const remainingMs = meta.openingTimeMs - elapsed;
+                    const ready = remainingMs <= 0;
+                    const minsLeft = Math.ceil(remainingMs / 60000);
+
                     return (
                       <button
                         key={c.id}
                         type="button"
                         onClick={() => handleOpenChest(c)}
-                        className={`shrink-0 px-3 py-2 rounded-2xl bg-gradient-to-br ${meta.bg} border border-black/5 text-center cursor-pointer hover:scale-105 transition-transform`}
+                        className={`shrink-0 px-3 py-2 rounded-2xl bg-gradient-to-br ${meta.bg} border border-black/5 text-center cursor-pointer hover:scale-105 transition-transform flex flex-col items-center gap-0.5 relative`}
                       >
-                        <div className="text-2xl">🎁</div>
-                        <p className="text-[10px] font-extrabold" style={{ color: meta.color }}>
-                          Open
+                        <img
+                          src={meta.imageUrl}
+                          alt={meta.label}
+                          className="w-10 h-10 object-contain drop-shadow-xs"
+                        />
+                        <p className="text-[10px] font-extrabold leading-tight" style={{ color: meta.color }}>
+                          {ready ? 'Open' : `${minsLeft}m`}
                         </p>
                       </button>
                     );
@@ -4370,6 +4540,56 @@ export function FamilyView({
         </div>
       )}
 
+      {/* Chest Opening Timer / Fast Open Modal */}
+      {inspectingChest && (() => {
+        const meta = CHEST_META[inspectingChest.kind];
+        const now = Date.now();
+        const createdAt = inspectingChest.createdAt || now;
+        const elapsed = now - createdAt;
+        const remainingMs = Math.max(0, meta.openingTimeMs - elapsed);
+        const minsLeft = Math.ceil(remainingMs / 60000);
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4"
+            onClick={() => setInspectingChest(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xs rounded-3xl bg-white p-6 text-center space-y-4 shadow-2xl text-[#1E1E2E]"
+            >
+              <p className="text-xs font-extrabold uppercase text-[#D97706]">Chest Opening Timer</p>
+              <img
+                src={meta.imageUrl}
+                alt={meta.label}
+                className="w-20 h-20 object-contain mx-auto drop-shadow-md animate-pulse"
+              />
+              <h4 className="text-lg font-extrabold">{meta.label}</h4>
+              <p className="text-xs text-[#4B5563] leading-relaxed">
+                Opening in progress... <strong className="text-amber-600">{minsLeft} minutes</strong> remaining. Or open instantly with Lio Coin!
+              </p>
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleOpenChest(inspectingChest, true)}
+                  className="w-full min-h-[42px] rounded-full bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                >
+                  <LioCoinIcon size="xs" />
+                  <span>Open Instantly ({meta.openCoinCost.toLocaleString()} Lio Coin)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectingChest(null)}
+                  className="w-full min-h-[38px] rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Wait
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Chest Open Result Popup */}
       {chestResult && (
         <div
@@ -4381,7 +4601,11 @@ export function FamilyView({
             className="w-full max-w-xs rounded-3xl bg-white p-6 text-center space-y-4 shadow-2xl"
           >
             <p className="text-xs font-extrabold uppercase text-[#F59E0B]">Chest Opened!</p>
-            <div className="text-5xl">🎁</div>
+            <img
+              src={CHEST_META[chestResult.kind].imageUrl}
+              alt={chestResult.label}
+              className="w-20 h-20 object-contain mx-auto drop-shadow-md"
+            />
             <h4 className="text-lg font-extrabold">{chestResult.label}</h4>
             <div className="space-y-1.5 text-xs font-bold">
               <p className="text-[#D97706]">+{chestResult.coins} Family Fund (Lio Coin)</p>
@@ -4542,7 +4766,7 @@ export function FamilyView({
                             />
                           </div>
                           <p className="text-[11px] text-[#64748B] truncate mt-0.5">
-                            Lv.{rf.level} · Leader: {rf.leaderName} · Weekly: {rf.weeklyActiveness.toLocaleString()}
+                            Lv.{rf.level} · Weekly: {rf.weeklyActiveness.toLocaleString()} · Total: {rf.activeness.toLocaleString()}
                           </p>
                         </div>
                         {isCurrent ? (

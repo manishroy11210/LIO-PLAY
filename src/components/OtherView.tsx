@@ -74,40 +74,6 @@ type OtherSection = 'moments' | 'family' | 'church';
 
 const MOOD_TAGS = ['#Vibes', '#Singing', '#MidnightChai', '#Shayari', '#Party', '#RoyalLounge'];
 
-const STARTER_MOMENTS: MomentPost[] = [
-  {
-    id: 'starter_moment_1',
-    authorUid: 'manish_host',
-    authorName: 'Manish Ray',
-    authorPhoto: '/assets/aistudio/75249b58a19241f60e4f5ec4ad3b80c4_895d5d41.jpg',
-    text: 'Acoustic jam session live tonight in Midnight Lounge! Mic 1 open for everyone 🎶🦁',
-    mood: '#Singing',
-    likes: 18,
-    likedByMe: false,
-    createdAt: Date.now() - 38 * 60 * 1000,
-  },
-  {
-    id: 'starter_moment_2',
-    authorUid: 'priya_voice',
-    authorName: 'Priya Sharma',
-    text: 'Late night tea & ghazals with friends. Sending love to everyone in the Pride Family! ☕✨',
-    mood: '#MidnightChai',
-    likes: 24,
-    likedByMe: true,
-    createdAt: Date.now() - 2 * 60 * 60 * 1000,
-  },
-  {
-    id: 'starter_moment_3',
-    authorUid: 'kabir_poet',
-    authorName: 'Kabir Varma',
-    text: 'Hazaaron khwahishein aisi ki har khwahish pe dam nikle... Dastoor Shayari courtyard is open tonight 📜🌹',
-    mood: '#Shayari',
-    likes: 31,
-    likedByMe: false,
-    createdAt: Date.now() - 5 * 60 * 60 * 1000,
-  },
-];
-
 export function OtherView({
   user,
   leaderboard,
@@ -146,12 +112,10 @@ export function OtherView({
   const [draftMood, setDraftMood] = useState('#Vibes');
   const [posting, setPosting] = useState(false);
 
-  // Combine user posted moments with starter community moments
   const allMoments = useMemo(() => {
-    const list = [...social.moments, ...STARTER_MOMENTS];
-    // Deduplicate by id
     const seen = new Set<string>();
-    return list.filter((m) => {
+    return social.moments.filter((m) => {
+      if (m.id.startsWith('starter_moment_')) return false;
       if (seen.has(m.id)) return false;
       seen.add(m.id);
       return true;
@@ -205,19 +169,6 @@ export function OtherView({
                 }
               : m,
           ),
-        };
-      }
-      // If it's a starter moment, clone it to custom moments with toggled like
-      const starter = STARTER_MOMENTS.find((m) => m.id === momentId);
-      if (starter) {
-        const cloned: MomentPost = {
-          ...starter,
-          likedByMe: !starter.likedByMe,
-          likes: starter.likedByMe ? starter.likes - 1 : starter.likes + 1,
-        };
-        return {
-          ...prev,
-          moments: [cloned, ...prev.moments],
         };
       }
       return prev;
@@ -375,7 +326,12 @@ export function OtherView({
             </h2>
 
             <div className="space-y-3">
-              {allMoments.map((moment) => (
+              {allMoments.length === 0 ? (
+                <div className="rounded-3xl bg-[#24191F] border border-white/6 p-8 text-center text-sm text-[#A9A4B2]">
+                  No moments posted yet. Be the first to share a moment!
+                </div>
+              ) : (
+                allMoments.map((moment) => (
                 <article
                   key={moment.id}
                   className="rounded-3xl bg-[#24191F] border border-white/6 p-4 sm:p-5 space-y-3 shadow-md hover:border-white/12 transition-colors"
@@ -459,7 +415,8 @@ export function OtherView({
                     </button>
                   </div>
                 </article>
-              ))}
+              ))
+              )}
             </div>
           </section>
         </div>

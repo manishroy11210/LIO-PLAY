@@ -58,6 +58,7 @@ import {
   type ChatReport,
   type GiftRecord,
   type PublicFamily,
+  type PublicProfile,
   type UserAccount,
   type VoiceRoom,
 } from '../types';
@@ -71,6 +72,7 @@ interface AdminPanelProps {
   topUpEnabled?: boolean;
   onTopUpEnabledChange?: (enabled: boolean) => void;
   liveCounts: Record<string, { speakers: number; listeners: number }>;
+  leaderboard?: PublicProfile[];
   onBack?: () => void;
   onEnterRoom: (room: VoiceRoom) => void;
   onDataChanged: () => void;
@@ -143,6 +145,7 @@ export function AdminPanel({
   topUpEnabled = false,
   onTopUpEnabledChange,
   liveCounts,
+  leaderboard = [],
   onBack,
   onEnterRoom,
   onDataChanged,
@@ -400,7 +403,45 @@ export function AdminPanel({
         fetchAllFamiliesAdmin().catch(() => [] as PublicFamily[]),
         canAccessReports ? fetchAllChatReportsAdmin().catch(() => [] as ChatReport[]) : Promise.resolve([] as ChatReport[]),
       ]);
-      setPlayers(pList);
+
+      const playerMap = new Map<string, UserAccount>();
+      for (const p of pList) {
+        playerMap.set(p.uid, p);
+      }
+      for (const lb of leaderboard || []) {
+        if (!playerMap.has(lb.uid)) {
+          playerMap.set(lb.uid, {
+            uid: lb.uid,
+            displayName: lb.displayName,
+            photoURL: lb.photoURL,
+            coins: 500,
+            charmPoints: lb.charmPoints,
+            charmLevel: lb.charmLevel,
+            totalTopUpCoins: 0,
+            giftsSentCount: lb.giftsSentCount,
+            giftsReceivedCount: lb.giftsReceivedCount,
+            banned: false,
+            vipActive: Boolean(lb.vipActive),
+            vipLevel: lb.vipLevel || 0,
+            vipExpiresAt: lb.vipExpiresAt || null,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          });
+        } else {
+          const existing = playerMap.get(lb.uid)!;
+          playerMap.set(lb.uid, {
+            ...existing,
+            charmPoints: Math.max(existing.charmPoints, lb.charmPoints),
+            charmLevel: Math.max(existing.charmLevel, lb.charmLevel),
+            giftsSentCount: Math.max(existing.giftsSentCount, lb.giftsSentCount),
+            giftsReceivedCount: Math.max(existing.giftsReceivedCount, lb.giftsReceivedCount),
+            vipActive: existing.vipActive || Boolean(lb.vipActive),
+            vipLevel: Math.max(existing.vipLevel, lb.vipLevel || 0),
+          });
+        }
+      }
+
+      setPlayers(Array.from(playerMap.values()).sort((a, b) => (b.charmPoints || 0) - (a.charmPoints || 0)));
       setAdmins(aList);
       setRooms(rList);
       setGifts(gList);
@@ -415,7 +456,7 @@ export function AdminPanel({
     } finally {
       setLoading(false);
     }
-  }, [canAccessReports]);
+  }, [canAccessReports, leaderboard]);
 
   useEffect(() => {
     loadAll();

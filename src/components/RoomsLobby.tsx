@@ -33,6 +33,7 @@ interface RoomsLobbyProps {
   onSignIn: () => void;
   onRefreshLiveCounts?: () => void;
   onReloadRooms?: () => Promise<void>;
+  onOpenGlobalVoice?: () => void;
 }
 
 function RoomThumb({
@@ -82,6 +83,7 @@ export function RoomsLobby({
   onSignIn,
   onRefreshLiveCounts,
   onReloadRooms,
+  onOpenGlobalVoice,
 }: RoomsLobbyProps) {
   const profileMap = useMemo(() => new Map(leaderboard.map((p) => [p.uid, p])), [leaderboard]);
   const [scope, setScope] = useState<'recent' | 'all' | 'popular'>('all');
@@ -447,6 +449,31 @@ export function RoomsLobby({
             Clear Recent
           </button>
         </div>
+      )}
+
+      {onOpenGlobalVoice && (
+        <button
+          type="button"
+          onClick={onOpenGlobalVoice}
+          className="w-full rounded-2xl bg-gradient-to-r from-[#10B981]/95 via-[#059669]/95 to-[#0D9488]/95 hover:brightness-110 border border-emerald-300/40 px-4 py-3.5 flex items-center justify-between gap-3 shadow-lg transition-all cursor-pointer active:scale-[0.99]"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-xl bg-black/20 border border-white/20 flex items-center justify-center shrink-0">
+              <Mic className="w-5 h-5 text-white" />
+            </span>
+            <span className="text-left min-w-0">
+              <span className="block text-sm sm:text-base font-extrabold text-white truncate">
+                Global Voice Lounge
+              </span>
+              <span className="block text-[11px] text-emerald-100 truncate">
+                Sabke saath ek sath live baat karein · 24 mic seats
+              </span>
+            </span>
+          </span>
+          <span className="px-3 py-1.5 rounded-full bg-black/25 border border-white/25 text-white text-xs font-extrabold shrink-0">
+            Join Live
+          </span>
+        </button>
       )}
 
       {/* Room Rows Directory */}

@@ -1,12 +1,21 @@
 import { buildDailyVipGrowthRollover } from './dateKeys';
 
-export type ShopCategory = 'relationship' | 'decorations' | 'voiceroom' | 'items' | 'currency';
+export type ShopCategory = 'relationship' | 'decorations' | 'voiceroom' | 'items' | 'family_item';
+export type RelationshipSubSection = 'ring' | 'bff';
+export type DecorationSubSection = 'frame' | 'chat_bubble' | 'profile_effect';
+export type VoiceRoomSubSection = 'entry_effect' | 'room_bubble' | 'room_themes';
+export type ItemsSubSection = 'red_packet' | 'visitor_card';
 
 export interface ShopItem {
   id: string;
   name: string;
   subtitle: string;
-  category: Exclude<ShopCategory, 'currency'>;
+  category: ShopCategory;
+  section?:
+    | RelationshipSubSection
+    | DecorationSubSection
+    | VoiceRoomSubSection
+    | ItemsSubSection;
   price: number;
   accentFrom: string;
   accentTo: string;
@@ -37,253 +46,7 @@ export interface ShopItem {
   tag?: string;
 }
 
-export const SHOP_ITEMS: ShopItem[] = [
-  // Relationship (Rings)
-  {
-    id: 'ring_crystal',
-    name: 'Crystal Ring',
-    subtitle: 'Couple badge',
-    category: 'relationship',
-    price: 1200,
-    accentFrom: '#38BDF8',
-    accentTo: '#1D4ED8',
-    iconKey: 'ring_crystal',
-  },
-  {
-    id: 'ring_flower',
-    name: 'Flower Ring',
-    subtitle: 'Sweet bond',
-    category: 'relationship',
-    price: 850,
-    accentFrom: '#F472B6',
-    accentTo: '#BE185D',
-    iconKey: 'ring_flower',
-  },
-  {
-    id: 'ring_swan',
-    name: 'Swan Love Ring',
-    subtitle: 'Royal pair',
-    category: 'relationship',
-    price: 4500,
-    accentFrom: '#A78BFA',
-    accentTo: '#6D28D9',
-    iconKey: 'ring_swan',
-    tag: 'Rare',
-  },
-  {
-    id: 'ring_butterfly',
-    name: 'Butterfly Ring',
-    subtitle: 'Golden wings',
-    category: 'relationship',
-    price: 2200,
-    accentFrom: '#FBBF24',
-    accentTo: '#D97706',
-    iconKey: 'ring_butterfly',
-  },
-  {
-    id: 'ring_platinum',
-    name: 'Platinum Ring',
-    subtitle: 'Classic vow',
-    category: 'relationship',
-    price: 1800,
-    accentFrom: '#CBD5E1',
-    accentTo: '#475569',
-    iconKey: 'ring_platinum',
-  },
-  {
-    id: 'ring_diamond',
-    name: 'Royal Lion Ring',
-    subtitle: 'Signature pair',
-    category: 'relationship',
-    price: 6000,
-    accentFrom: '#F5B731',
-    accentTo: '#92400E',
-    iconKey: 'ring_diamond',
-    tag: 'VIP',
-  },
-  {
-    id: 'ring_unicorn',
-    name: 'Starlight Ring',
-    subtitle: 'Mythic glow',
-    category: 'relationship',
-    price: 3800,
-    accentFrom: '#2EC4B6',
-    accentTo: '#0E7490',
-    iconKey: 'ring_unicorn',
-  },
-  {
-    id: 'ring_heart',
-    name: 'Ruby Heart Ring',
-    subtitle: 'Best friend',
-    category: 'relationship',
-    price: 1500,
-    accentFrom: '#F45B69',
-    accentTo: '#9F1239',
-    iconKey: 'ring_heart',
-  },
-
-  // Decorations (Avatar Frames)
-  {
-    id: 'frame_emerald',
-    name: 'Emerald Lion Frame',
-    subtitle: 'Avatar border',
-    category: 'decorations',
-    price: 600,
-    accentFrom: '#34D399',
-    accentTo: '#047857',
-    iconKey: 'frame_emerald',
-    tag: 'Popular',
-  },
-  {
-    id: 'frame_gold',
-    name: 'Royal Gold Halo',
-    subtitle: 'Avatar border',
-    category: 'decorations',
-    price: 900,
-    accentFrom: '#F5B731',
-    accentTo: '#B45309',
-    iconKey: 'frame_gold',
-  },
-  {
-    id: 'frame_rose',
-    name: 'Rose Courtyard',
-    subtitle: 'Avatar border',
-    category: 'decorations',
-    price: 550,
-    accentFrom: '#FB7185',
-    accentTo: '#9F1239',
-    iconKey: 'frame_rose',
-  },
-  {
-    id: 'frame_star',
-    name: 'Starlight Aura',
-    subtitle: 'Avatar border',
-    category: 'decorations',
-    price: 1100,
-    accentFrom: '#818CF8',
-    accentTo: '#3730A3',
-    iconKey: 'frame_star',
-  },
-  {
-    id: 'frame_crown',
-    name: 'Crown Crest Frame',
-    subtitle: 'Avatar border',
-    category: 'decorations',
-    price: 1800,
-    accentFrom: '#FDE047',
-    accentTo: '#CA8A04',
-    iconKey: 'frame_crown',
-    tag: 'VIP',
-  },
-  {
-    id: 'frame_flame',
-    name: 'Amber Flame Frame',
-    subtitle: 'Avatar border',
-    category: 'decorations',
-    price: 1400,
-    accentFrom: '#FB923C',
-    accentTo: '#C2410C',
-    iconKey: 'frame_flame',
-  },
-
-  // Voice Room Effects
-  {
-    id: 'fx_wave_gold',
-    name: 'Golden Mic Wave',
-    subtitle: 'Stage effect',
-    category: 'voiceroom',
-    price: 450,
-    accentFrom: '#F5B731',
-    accentTo: '#A16207',
-    iconKey: 'fx_wave_gold',
-    tag: 'New',
-  },
-  {
-    id: 'fx_wave_teal',
-    name: 'Aurora Mic Wave',
-    subtitle: 'Stage effect',
-    category: 'voiceroom',
-    price: 450,
-    accentFrom: '#2EC4B6',
-    accentTo: '#0F766E',
-    iconKey: 'fx_wave_teal',
-  },
-  {
-    id: 'fx_spotlight',
-    name: 'Stage Spotlight',
-    subtitle: 'Room entry glow',
-    category: 'voiceroom',
-    price: 950,
-    accentFrom: '#F45B69',
-    accentTo: '#881337',
-    iconKey: 'fx_spotlight',
-  },
-  {
-    id: 'fx_entrance',
-    name: 'Royal Lion Entry',
-    subtitle: 'Banner effect',
-    category: 'voiceroom',
-    price: 2000,
-    accentFrom: '#34D399',
-    accentTo: '#065F46',
-    iconKey: 'fx_entrance',
-    tag: 'Exclusive',
-  },
-
-  // Items / Boosts
-  {
-    id: 'item_logbook',
-    name: 'Visitor Logbook',
-    subtitle: 'See recent visitors',
-    category: 'items',
-    price: 600,
-    accentFrom: '#FBBF24',
-    accentTo: '#92400E',
-    iconKey: 'item_logbook',
-    tag: 'Useful',
-  },
-  {
-    id: 'item_charm_15',
-    name: 'Charm 1.5× Card',
-    subtitle: 'Boost card',
-    category: 'items',
-    price: 400,
-    accentFrom: '#F472B6',
-    accentTo: '#9D174D',
-    iconKey: 'item_charm_15',
-  },
-  {
-    id: 'item_charm_20',
-    name: 'Charm 2× Card',
-    subtitle: 'Power boost',
-    category: 'items',
-    price: 800,
-    accentFrom: '#F5B731',
-    accentTo: '#B45309',
-    iconKey: 'item_charm_20',
-    tag: 'Hot',
-  },
-  {
-    id: 'item_growth',
-    name: 'VIP Growth Card',
-    subtitle: '+200 VIP Growth',
-    category: 'items',
-    price: 500,
-    accentFrom: '#38BDF8',
-    accentTo: '#0369A1',
-    iconKey: 'item_growth',
-  },
-  {
-    id: 'item_fancy_id',
-    name: 'Fancy ID Pass',
-    subtitle: 'ID spotlight card',
-    category: 'items',
-    price: 1000,
-    accentFrom: '#A78BFA',
-    accentTo: '#5B21B6',
-    iconKey: 'item_fancy_id',
-  },
-];
+export const SHOP_ITEMS: ShopItem[] = [];
 
 export interface VipPlan {
   id: string;

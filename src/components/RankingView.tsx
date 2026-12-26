@@ -864,8 +864,12 @@ export function RankingView({
   const rows: RankRow[] = useMemo(() => {
     if (category === 'popularity') {
       const getScore = (p: PublicProfile) => {
-        if (activePeriod === 'Today') return getEffectiveDailyCharm(p);
-        if (activePeriod === 'Yesterday') return getEffectiveYesterdayCharm(p);
+        if (activePeriod === 'Today') {
+          return getEffectiveDailyCharm(p);
+        }
+        if (activePeriod === 'Yesterday') {
+          return getEffectiveYesterdayCharm(p);
+        }
         return p.charmPoints || 0;
       };
 
@@ -885,7 +889,8 @@ export function RankingView({
         return (b.charmPoints || 0) - (a.charmPoints || 0);
       });
 
-      const finalRows = sorted.filter((p) => getScore(p) > 0);
+      const finalRows =
+        activePeriod === 'Celebrity' ? sorted : sorted.filter((p) => getScore(p) > 0);
 
       if (activePeriod === 'Celebrity') {
         const yesterdayTop1 =
@@ -1578,7 +1583,11 @@ export function RankingView({
                         ? 'Link a BFF to appear on the BFF Bond Ranking.'
                         : category === 'family'
                           ? 'Create or join a Family to climb the Activeness board.'
-                          : 'Send gifts in voice rooms to climb to the #1 throne.'}
+                          : activePeriod === 'Today'
+                            ? 'Only users who send or receive gifts today appear here.'
+                            : activePeriod === 'Yesterday'
+                              ? 'No users recorded gift charm yesterday.'
+                              : 'Send gifts in voice rooms to climb to the #1 throne.'}
                 </p>
                 <button
                   type="button"

@@ -83,9 +83,9 @@ function decodeBase64Url(input: string): Buffer {
   return Buffer.from(norm + pad, 'base64');
 }
 
-async function verifyFirebaseAdminBearer(
+async function verifyFirebaseUserBearer(
   authHeader: string | undefined,
-): Promise<{ uid: string; email?: string } | null> {
+): Promise<{ uid: string; email?: string; name?: string; emailVerified?: boolean; token: string } | null> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   const parts = token.split('.');
@@ -103,6 +103,7 @@ async function verifyFirebaseAdminBearer(
       exp?: number;
       iat?: number;
       email?: string;
+      name?: string;
       email_verified?: boolean;
     };
     if (header.alg !== 'RS256' || !header.kid) return null;
@@ -128,20 +129,39 @@ async function verifyFirebaseAdminBearer(
     const sigOk = verifier.verify(pem, decodeBase64Url(parts[2]));
     if (!sigOk) return null;
 
-    const uid = payload.sub;
-    const emailLower = typeof payload.email === 'string' ? payload.email.toLowerCase() : '';
+    return {
+      uid: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      emailVerified: Boolean(payload.email_verified),
+      token,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyFirebaseAdminBearer(
+  authHeader: string | undefined,
+): Promise<{ uid: string; email?: string } | null> {
+  const verified = await verifyFirebaseUserBearer(authHeader);
+  if (!verified) return null;
+
+  try {
+    const emailLower = typeof verified.email === 'string' ? verified.email.toLowerCase() : '';
     const isSuper =
-      uid === SUPER_ADMIN_UID || (Boolean(payload.email_verified) && emailLower === SUPER_ADMIN_EMAIL);
+      verified.uid === SUPER_ADMIN_UID ||
+      (Boolean(verified.emailVerified) && emailLower === SUPER_ADMIN_EMAIL);
     if (isSuper) {
-      return { uid, email: payload.email };
+      return { uid: verified.uid, email: verified.email };
     }
 
-    const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${FIRESTORE_DATABASE_ID}/documents/admins/${encodeURIComponent(uid)}`;
+    const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${FIRESTORE_DATABASE_ID}/documents/admins/${encodeURIComponent(verified.uid)}`;
     const fsRes = await fetch(adminDocUrl, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${verified.token}` },
     });
     if (fsRes.ok) {
-      return { uid, email: payload.email };
+      return { uid: verified.uid, email: verified.email };
     }
     return null;
   } catch {
@@ -568,7 +588,10 @@ async function startServer() {
   app.get('/api/rtc-config', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const { iceServers, hasTurn } = buildRtcIceConfig();
-    res.json({ iceServers, hasTurn });
+    res.json({
+      iceServers,
+      hasTurn,
+    });
   });
 
   app.post('/api/client-error', (req, res) => {
@@ -1654,11 +1677,17 @@ async function startServer() {
             (!room.hostUid || (sender.userId === room.hostUid ? idx === 0 : idx !== 0)) &&
             !room.seats.some((s) => s.seatIndex === idx && s.userId !== sender.userId);
 
-          if (!isSeatFree(desiredSeat) && room.roomId === MULTIPLAYER_GLOBAL_VOICE_ROOM_ID) {
-            for (let idx = 0; idx < maxSeats; idx += 1) {
-              if (isSeatFree(idx)) {
-                desiredSeat = idx;
-                break;
+          if (!isSeatFree(desiredSeat)) {
+            if (room.hostUid && sender.userId === room.hostUid && isSeatFree(0)) {
+              desiredSeat = 0;
+            } else {
+              const startIdx = room.roomId === MULTIPLAYER_GLOBAL_VOICE_ROOM_ID ? 0 : 1;
+              const endIdx = room.roomId === MULTIPLAYER_GLOBAL_VOICE_ROOM_ID ? maxSeats : Math.min(maxSeats, 10);
+              for (let idx = startIdx; idx < endIdx; idx += 1) {
+                if (isSeatFree(idx)) {
+                  desiredSeat = idx;
+                  break;
+                }
               }
             }
           }
@@ -1788,6 +1817,41 @@ async function startServer() {
             `${targetSeat.displayName}'s mic was ${muted ? 'muted' : 'unmuted'} by ${sender.displayName}`,
           );
         }
+        return;
+      }
+
+      if (type === 'seat:mute_all') {
+        const isSuperAdmin = sender.userId === SUPER_ADMIN_UID;
+        if (!isRoomModerator(room, sender.userId) && !isSuperAdmin) return;
+        const mutedUids: string[] = [];
+        for (const seat of room.seats) {
+          if (seat.userId === sender.userId) continue;
+          if (seat.userId === room.hostUid && !isSuperAdmin) continue;
+          if (!seat.muted || seat.speaking) {
+            seat.muted = true;
+            seat.speaking = false;
+            mutedUids.push(seat.userId);
+          }
+        }
+        // Dispatch moderation:muted before room:state so affected clients release mic without racing to re-unmute
+        for (const uid of mutedUids) {
+          sendToUser(room, uid, {
+            type: 'moderation:muted',
+            byName: sender.displayName,
+          });
+        }
+        broadcast(room, { type: 'room:state', state: serializeRoom(room) });
+        notifyIfGlobalVoice(room.roomId);
+        broadcastModerationAudit(
+          room,
+          sender,
+          '',
+          'All Seats',
+          'muted',
+          mutedUids.length > 0
+            ? `${sender.displayName} muted all mics (${mutedUids.length} muted).`
+            : `${sender.displayName} pressed Mute All (all mics already muted).`,
+        );
         return;
       }
 
