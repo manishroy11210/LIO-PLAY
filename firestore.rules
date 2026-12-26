@@ -518,7 +518,9 @@ service cloud.firestore {
           'familyId', 'name', 'tag', 'motto', 'leaderUid', 'leaderName',
           'level', 'activeness', 'weeklyActiveness', 'lastWeekActiveness', 'weekKey', 'weeklyTierTag', 'memberCount',
           'growthPoints', 'treasuryCoins', 'familyCoins', 'barrier',
-          'crestColorFrom', 'crestColorTo', 'iconUrl', 'weeklyRankOverride', 'updatedAt'
+          'crestColorFrom', 'crestColorTo', 'iconUrl', 'weeklyRankOverride',
+          'chests', 'pendingSentChests', 'claimedWeeklyChests', 'memberRoles',
+          'updatedAt'
         ])
         && data.familyId is string && data.familyId == familyId && isValidRoomId(data.familyId)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
@@ -541,6 +543,10 @@ service cloud.firestore {
         && data.crestColorTo is string && data.crestColorTo.size() <= 20
         && isOptionalString(data, 'iconUrl', 60000)
         && (!('weeklyRankOverride' in data) || (data.weeklyRankOverride is number && data.weeklyRankOverride >= 0 && data.weeklyRankOverride <= 10000))
+        && (!('chests' in data) || (data.chests is list && data.chests.size() <= 30 && (data.chests.size() == 0 || data.chests[0] is map)))
+        && (!('pendingSentChests' in data) || (data.pendingSentChests is list && data.pendingSentChests.size() <= 50 && (data.pendingSentChests.size() == 0 || data.pendingSentChests[0] is map)))
+        && (!('claimedWeeklyChests' in data) || (data.claimedWeeklyChests is list && data.claimedWeeklyChests.size() <= 20 && (data.claimedWeeklyChests.size() == 0 || data.claimedWeeklyChests[0] is number)))
+        && (!('memberRoles' in data) || (data.memberRoles is map && data.memberRoles.size() <= 200))
         && data.updatedAt is timestamp;
     }
 
@@ -1079,6 +1085,27 @@ service cloud.firestore {
             && (
               (existing().leaderUid == request.auth.uid
                   && incoming().leaderUid == existing().leaderUid)
+              || (
+                ('memberRoles' in existing())
+                && existing().memberRoles is map
+                && (request.auth.uid in existing().memberRoles)
+                && existing().memberRoles[request.auth.uid] == 'Co-Leader'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['chests', 'pendingSentChests', 'claimedWeeklyChests', 'updatedAt'])
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['pendingSentChests', 'treasuryCoins', 'familyCoins', 'barrier', 'updatedAt'])
+                && ('pendingSentChests' in existing())
+                && existing().pendingSentChests is list
+                && ('pendingSentChests' in incoming())
+                && incoming().pendingSentChests is list
+                && incoming().pendingSentChests.size() == existing().pendingSentChests.size() - 1
+                && incoming().treasuryCoins >= existing().treasuryCoins
+                && incoming().treasuryCoins <= existing().treasuryCoins + 50000
+                && incoming().familyCoins >= existing().familyCoins
+                && incoming().familyCoins <= existing().familyCoins + 50000
+                && incoming().barrier >= existing().barrier
+                && incoming().barrier <= existing().barrier + 1000
+              )
               || (incoming().diff(existing()).affectedKeys().hasOnly(['barrier', 'treasuryCoins', 'updatedAt'])
                   && incoming().barrier <= existing().barrier
                   && incoming().treasuryCoins <= existing().treasuryCoins

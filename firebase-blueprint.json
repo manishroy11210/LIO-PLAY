@@ -328,6 +328,10 @@
         "crestColorTo": { "type": "string", "maxLength": 20 },
         "iconUrl": { "type": "string", "maxLength": 60000 },
         "weeklyRankOverride": { "type": "number" },
+        "chests": { "type": "array", "description": "Bounded list (max 30) of family treasury chests and live unlock timer state." },
+        "pendingSentChests": { "type": "array", "description": "Bounded list (max 50) of unlocked chests sent by Leader/Co-Leader waiting to be claimed in Family Chat." },
+        "claimedWeeklyChests": { "type": "array", "description": "Bounded list (max 20) of weekly activeness milestone targets selected this week." },
+        "memberRoles": { "type": "object", "description": "Map (max 200 entries) of member UID to family role (Leader, Co-Leader, Elite, Member)." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "name", "tag", "leaderUid", "leaderName", "level", "activeness", "weeklyActiveness", "growthPoints", "treasuryCoins", "familyCoins", "barrier", "crestColorFrom", "crestColorTo", "updatedAt"]

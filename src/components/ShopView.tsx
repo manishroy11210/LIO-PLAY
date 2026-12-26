@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   Award,
+  Backpack,
   Check,
   Crown,
   Flame,
@@ -39,6 +40,7 @@ interface ShopViewProps {
   onBack: () => void;
   onSignIn: () => void;
   onOpenWallet: () => void;
+  onOpenInventory: () => void;
   onBuyItem: (item: ShopItem) => Promise<void>;
   onEquipItem: (item: ShopItem) => void;
 }
@@ -101,6 +103,7 @@ export function ShopView({
   onBack,
   onSignIn,
   onOpenWallet,
+  onOpenInventory,
   onBuyItem,
   onEquipItem,
 }: ShopViewProps) {
@@ -172,11 +175,13 @@ export function ShopView({
           <h1 className="font-display text-2xl font-bold text-[#F7F5F0]">Shop</h1>
         </div>
         <button
-          onClick={() => (user ? onOpenWallet() : onSignIn())}
-          aria-label="Open wallet"
-          className="min-h-[42px] min-w-[42px] rounded-xl bg-[#F5B731]/18 border border-[#F5B731]/35 flex items-center justify-center text-[#F5B731] cursor-pointer"
+          type="button"
+          onClick={onOpenInventory}
+          aria-label="Open Inventory"
+          className="min-h-[40px] px-3.5 rounded-xl bg-[#F5B731]/18 hover:bg-[#F5B731]/28 border border-[#F5B731]/40 flex items-center gap-2 text-[#FFE6A3] text-xs font-bold transition-colors cursor-pointer shrink-0"
         >
-          <ShoppingBag className="w-5 h-5" />
+          <Backpack className="w-4 h-4 text-[#F5B731]" />
+          <span>Inventory</span>
         </button>
       </div>
 

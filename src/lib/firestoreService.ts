@@ -31,7 +31,11 @@ import {
 } from './dateKeys';
 import { db, handleFirestoreError, OperationType, resilientOnSnapshot } from './firebase';
 import { rollReceiverLuckyGift, type LuckyGiftOutcome } from './giftLuck';
-import type { FamilyState } from './socialStore';
+import type {
+  FamilyChestItem,
+  FamilyPendingSentChest,
+  FamilyState,
+} from './socialStore';
 import {
   ALL_ADMIN_PERMISSIONS,
   DEFAULT_SUB_ADMIN_PERMISSIONS,
@@ -3943,6 +3947,89 @@ function normalizeWeeklyTag(tag: unknown): string {
   return upper === 'ROYAL' ? 'GOLD' : upper;
 }
 
+function sanitizeChestKind(val: unknown): FamilyChestItem['kind'] {
+  if (val === 'advanced' || val === 'rare' || val === 'super') return val;
+  return 'normal';
+}
+
+function sanitizeFamilyChests(raw: unknown): FamilyChestItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FamilyChestItem[] = [];
+  for (const item of raw.slice(0, 30)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = clampStr(String(obj.id || ''), 80);
+    if (!id) continue;
+    const clean: FamilyChestItem = {
+      id,
+      kind: sanitizeChestKind(obj.kind),
+      source: clampStr(String(obj.source || 'Treasury'), 60) || 'Treasury',
+      createdAt: Math.max(0, Math.floor(Number(obj.createdAt || Date.now()))),
+    };
+    if (typeof obj.unlockStartedAt === 'number' && Number.isFinite(obj.unlockStartedAt) && obj.unlockStartedAt > 0) {
+      clean.unlockStartedAt = Math.floor(obj.unlockStartedAt);
+    }
+    if (obj.unlocked === true) {
+      clean.unlocked = true;
+    }
+    out.push(clean);
+  }
+  return out;
+}
+
+function sanitizeFamilyPendingSentChests(raw: unknown): FamilyPendingSentChest[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FamilyPendingSentChest[] = [];
+  for (const item of raw.slice(-50)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = clampStr(String(obj.id || ''), 80);
+    const recipientUid = clampStr(String(obj.recipientUid || ''), 128);
+    if (!id || !recipientUid) continue;
+    const clean: FamilyPendingSentChest = {
+      id,
+      kind: sanitizeChestKind(obj.kind),
+      recipientUid,
+      recipientName: clampStr(String(obj.recipientName || 'Member'), 50) || 'Member',
+      senderName: clampStr(String(obj.senderName || 'Leader'), 50) || 'Leader',
+      sentAt: Math.max(0, Math.floor(Number(obj.sentAt || Date.now()))),
+    };
+    if (typeof obj.senderUid === 'string' && obj.senderUid.trim()) {
+      clean.senderUid = clampStr(obj.senderUid.trim(), 128);
+    }
+    out.push(clean);
+  }
+  return out;
+}
+
+function sanitizeClaimedWeeklyChests(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  for (const val of raw.slice(0, 20)) {
+    const num = Math.floor(Number(val));
+    if (Number.isFinite(num) && num >= 0 && num <= 100000000) {
+      seen.add(num);
+    }
+  }
+  return Array.from(seen).slice(0, 20);
+}
+
+function sanitizeFamilyMemberRoles(
+  raw: unknown,
+): Record<string, 'Leader' | 'Co-Leader' | 'Elite' | 'Member'> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, 'Leader' | 'Co-Leader' | 'Elite' | 'Member'> = {};
+  const entries = Object.entries(raw as Record<string, unknown>).slice(0, 200);
+  for (const [k, v] of entries) {
+    const uid = clampStr(k, 128);
+    if (!uid) continue;
+    if (v === 'Leader' || v === 'Co-Leader' || v === 'Elite' || v === 'Member') {
+      out[uid] = v;
+    }
+  }
+  return out;
+}
+
 function mapPublicFamily(data: Record<string, unknown>): PublicFamily {
   const currentWeek = getCurrentWeekKey();
   const prevWeek = getPreviousWeekKey();
@@ -3983,6 +4070,17 @@ function mapPublicFamily(data: Record<string, unknown>): PublicFamily {
     crestColorTo: String(data.crestColorTo || '#1D4ED8'),
     iconUrl: typeof data.iconUrl === 'string' ? data.iconUrl : undefined,
     weeklyRankOverride: typeof data.weeklyRankOverride === 'number' ? data.weeklyRankOverride : undefined,
+    chests: Array.isArray(data.chests) ? sanitizeFamilyChests(data.chests) : undefined,
+    pendingSentChests: Array.isArray(data.pendingSentChests)
+      ? sanitizeFamilyPendingSentChests(data.pendingSentChests)
+      : undefined,
+    claimedWeeklyChests: Array.isArray(data.claimedWeeklyChests)
+      ? sanitizeClaimedWeeklyChests(data.claimedWeeklyChests)
+      : undefined,
+    memberRoles:
+      data.memberRoles && typeof data.memberRoles === 'object' && !Array.isArray(data.memberRoles)
+        ? sanitizeFamilyMemberRoles(data.memberRoles)
+        : undefined,
     updatedAt: tsToMs(data.updatedAt),
   };
 }
@@ -4291,6 +4389,18 @@ export async function syncFamilyToFirestore(
     if (typeof fam.iconUrl === 'string') {
       payload.iconUrl = fam.iconUrl ? clampStr(fam.iconUrl, 60000) : '';
     }
+    if (Array.isArray(fam.chests)) {
+      payload.chests = sanitizeFamilyChests(fam.chests);
+    }
+    if (Array.isArray(fam.pendingSentChests)) {
+      payload.pendingSentChests = sanitizeFamilyPendingSentChests(fam.pendingSentChests);
+    }
+    if (Array.isArray(fam.claimedWeeklyChests)) {
+      payload.claimedWeeklyChests = isNewWeek ? [] : sanitizeClaimedWeeklyChests(fam.claimedWeeklyChests);
+    }
+    if (fam.memberRoles && typeof fam.memberRoles === 'object') {
+      payload.memberRoles = sanitizeFamilyMemberRoles(fam.memberRoles);
+    }
     const batch = writeBatch(db);
     batch.set(ref, payload, { merge: true });
     await batch.commit();
@@ -4305,6 +4415,62 @@ export async function syncFamilyToFirestore(
     });
   } catch {
     // Non-blocking sync
+  }
+}
+
+export async function syncFamilyChestStateInFirestore(
+  familyId: string,
+  patch: {
+    chests?: FamilyChestItem[];
+    pendingSentChests?: FamilyPendingSentChest[];
+    claimedWeeklyChests?: number[];
+    memberRoles?: Record<string, 'Leader' | 'Co-Leader' | 'Elite' | 'Member'>;
+    treasuryCoins?: number;
+    familyCoins?: number;
+    barrier?: number;
+    treasuryDelta?: number;
+    familyCoinsDelta?: number;
+    barrierDelta?: number;
+  },
+): Promise<void> {
+  const safeId = (familyId && !/^O\d+$/.test(familyId) ? familyId : '01')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 40);
+  if (!safeId) return;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.chests !== undefined) {
+    payload.chests = sanitizeFamilyChests(patch.chests);
+  }
+  if (patch.pendingSentChests !== undefined) {
+    payload.pendingSentChests = sanitizeFamilyPendingSentChests(patch.pendingSentChests);
+  }
+  if (patch.claimedWeeklyChests !== undefined) {
+    payload.claimedWeeklyChests = sanitizeClaimedWeeklyChests(patch.claimedWeeklyChests);
+  }
+  if (patch.memberRoles !== undefined) {
+    payload.memberRoles = sanitizeFamilyMemberRoles(patch.memberRoles);
+  }
+  if (typeof patch.treasuryDelta === 'number' && Number.isFinite(patch.treasuryDelta) && patch.treasuryDelta > 0) {
+    payload.treasuryCoins = increment(Math.min(50000, Math.floor(patch.treasuryDelta)));
+  } else if (typeof patch.treasuryCoins === 'number' && Number.isFinite(patch.treasuryCoins)) {
+    payload.treasuryCoins = Math.max(0, Math.min(1000000000, Math.floor(patch.treasuryCoins)));
+  }
+  if (typeof patch.familyCoinsDelta === 'number' && Number.isFinite(patch.familyCoinsDelta) && patch.familyCoinsDelta > 0) {
+    payload.familyCoins = increment(Math.min(50000, Math.floor(patch.familyCoinsDelta)));
+  } else if (typeof patch.familyCoins === 'number' && Number.isFinite(patch.familyCoins)) {
+    payload.familyCoins = Math.max(0, Math.min(1000000000, Math.floor(patch.familyCoins)));
+  }
+  if (typeof patch.barrierDelta === 'number' && Number.isFinite(patch.barrierDelta) && patch.barrierDelta > 0) {
+    payload.barrier = increment(Math.min(1000, Math.floor(patch.barrierDelta)));
+  } else if (typeof patch.barrier === 'number' && Number.isFinite(patch.barrier)) {
+    payload.barrier = Math.max(0, Math.min(100000, Math.floor(patch.barrier)));
+  }
+  try {
+    await updateDoc(doc(db, 'families', safeId), payload);
+  } catch (err) {
+    console.warn('Family chest state live sync skipped:', err);
   }
 }
 

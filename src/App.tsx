@@ -737,6 +737,42 @@ function LioPlayApp() {
           (isWeekRollover
             ? getWeeklyActivenessTier(rolledLastWeek).tag
             : prev.family.weeklyTierTag || 'RISING');
+        const nextChests = match.chests !== undefined ? match.chests : prev.family.chests;
+        const nextPendingSentChests =
+          match.pendingSentChests !== undefined
+            ? match.pendingSentChests
+            : prev.family.pendingSentChests;
+        const nextClaimedWeeklyChests = isWeekRollover
+          ? []
+          : match.claimedWeeklyChests !== undefined
+            ? match.claimedWeeklyChests
+            : prev.family.claimedWeeklyChests;
+        const nextMemberRoles =
+          match.memberRoles !== undefined ? match.memberRoles : prev.family.memberRoles;
+        const chestsChanged =
+          match.chests !== undefined &&
+          JSON.stringify(match.chests) !== JSON.stringify(prev.family.chests ?? []);
+        const pendingSentChanged =
+          match.pendingSentChests !== undefined &&
+          JSON.stringify(match.pendingSentChests) !== JSON.stringify(prev.family.pendingSentChests ?? []);
+        const claimedWeeklyChanged =
+          match.claimedWeeklyChests !== undefined &&
+          !isWeekRollover &&
+          JSON.stringify(match.claimedWeeklyChests) !== JSON.stringify(prev.family.claimedWeeklyChests ?? []);
+        const rolesChanged =
+          match.memberRoles !== undefined &&
+          JSON.stringify(match.memberRoles) !== JSON.stringify(prev.family.memberRoles ?? {});
+        const myRemoteRole = nextMemberRoles?.[uid];
+        const nextMyRole =
+          match.leaderUid === uid
+            ? 'Leader'
+            : myRemoteRole === 'Co-Leader'
+              ? 'Co-Leader'
+              : myRemoteRole === 'Elite'
+                ? 'Elite'
+                : myRemoteRole === 'Member'
+                  ? 'Member'
+                  : prev.family.role;
         const changed =
           match.level !== prev.family.level ||
           match.activeness !== prev.family.activeness ||
@@ -753,7 +789,12 @@ function LioPlayApp() {
           (match.iconUrl || '') !== (prev.family.iconUrl || '') ||
           (match.crestColorFrom || '') !== (prev.family.crestColorFrom || '') ||
           (match.crestColorTo || '') !== (prev.family.crestColorTo || '') ||
-          (match.weekKey || currentWeek) !== (prev.family.weekKey || currentWeek);
+          (match.weekKey || currentWeek) !== (prev.family.weekKey || currentWeek) ||
+          chestsChanged ||
+          pendingSentChanged ||
+          claimedWeeklyChanged ||
+          rolesChanged ||
+          nextMyRole !== prev.family.role;
         if (!changed) return prev;
         skipNextCloudFamilySyncRef.current = true;
         const nextSocial: SocialStoreData = {
@@ -767,6 +808,7 @@ function LioPlayApp() {
             crestColorFrom: match.crestColorFrom || prev.family.crestColorFrom,
             crestColorTo: match.crestColorTo || prev.family.crestColorTo,
             level: match.level,
+            role: nextMyRole,
             activeness: match.activeness,
             weeklyActiveness: rolledWeekly,
             lastWeekActiveness: rolledLastWeek,
@@ -776,7 +818,10 @@ function LioPlayApp() {
             treasuryCoins: match.treasuryCoins,
             familyCoins: match.familyCoins,
             barrier: match.barrier,
-            claimedWeeklyChests: isWeekRollover ? [] : prev.family.claimedWeeklyChests,
+            chests: nextChests,
+            pendingSentChests: nextPendingSentChests,
+            claimedWeeklyChests: nextClaimedWeeklyChests,
+            memberRoles: nextMemberRoles,
           },
         };
         saveSocialStore(uid, nextSocial);
@@ -2853,6 +2898,7 @@ function LioPlayApp() {
             onBack={() => setTab('me')}
             onSignIn={handleSignIn}
             onOpenWallet={() => setTab('wallet')}
+            onOpenInventory={() => setTab('inventory')}
             onBuyItem={handleBuyShopItem}
             onEquipItem={handleEquipShopItem}
           />
@@ -2993,6 +3039,10 @@ function LioPlayApp() {
                   treasuryCoins: synced.treasuryCoins,
                   familyCoins: synced.familyCoins,
                   barrier: synced.barrier,
+                  chests: synced.chests ?? [],
+                  pendingSentChests: synced.pendingSentChests ?? [],
+                  claimedWeeklyChests: synced.claimedWeeklyChests ?? [],
+                  memberRoles: synced.memberRoles ?? {},
                 },
               }));
               loadLeaderboard();

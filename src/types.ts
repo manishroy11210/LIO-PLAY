@@ -487,6 +487,25 @@ export interface PublicFamily {
   crestColorTo: string;
   iconUrl?: string;
   weeklyRankOverride?: number;
+  chests?: Array<{
+    id: string;
+    kind: 'normal' | 'advanced' | 'rare' | 'super';
+    source: string;
+    createdAt: number;
+    unlockStartedAt?: number;
+    unlocked?: boolean;
+  }>;
+  pendingSentChests?: Array<{
+    id: string;
+    kind: 'normal' | 'advanced' | 'rare' | 'super';
+    recipientUid: string;
+    recipientName: string;
+    senderUid?: string;
+    senderName: string;
+    sentAt: number;
+  }>;
+  claimedWeeklyChests?: number[];
+  memberRoles?: Record<string, 'Leader' | 'Co-Leader' | 'Elite' | 'Member'>;
   updatedAt?: number;
 }
 

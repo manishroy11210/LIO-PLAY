@@ -22,6 +22,16 @@ export interface FamilyChestItem {
   unlocked?: boolean;
 }
 
+export interface FamilyPendingSentChest {
+  id: string;
+  kind: 'normal' | 'advanced' | 'rare' | 'super';
+  recipientUid: string;
+  recipientName: string;
+  senderUid?: string;
+  senderName: string;
+  sentAt: number;
+}
+
 export interface FamilyWonCosmetic {
   id: string;
   name: string;
@@ -113,6 +123,7 @@ export interface FamilyState {
   claimedTaskIds?: string[];
   taskProgress?: FamilyTaskProgress;
   chests?: FamilyChestItem[];
+  pendingSentChests?: FamilyPendingSentChest[];
   wonCosmetics?: FamilyWonCosmetic[];
   chatMessages?: FamilyChatMessage[];
   rivals?: FamilyRivalState[];

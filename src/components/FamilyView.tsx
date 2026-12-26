@@ -51,6 +51,7 @@ import {
 import {
   postFamilyChatMessage,
   subscribeToFamilyChatMessages,
+  syncFamilyChestStateInFirestore,
   type CloudFamilyChatMessage,
 } from '../lib/firestoreService';
 import { compressAvatarForCloud } from '../lib/imagePicker';
@@ -66,6 +67,7 @@ import {
   type FamilyChatMessage,
   type FamilyChestItem,
   type FamilyNewsItem,
+  type FamilyPendingSentChest,
   type FamilyRivalState,
   type FamilyState,
   type SocialStoreData,
@@ -242,6 +244,7 @@ export function FamilyView({
   const [inspectingChest, setInspectingChest] = useState<FamilyChestItem | null>(null);
   const [sendingChest, setSendingChest] = useState<FamilyChestItem | null>(null);
   const [sendChestSearch, setSendChestSearch] = useState('');
+  const [claimingSentChest, setClaimingSentChest] = useState<FamilyPendingSentChest | null>(null);
   const [chestSelectorOpen, setChestSelectorOpen] = useState(false);
   const canSendChestRef = useRef(false);
   const [memberSearch, setMemberSearch] = useState('');
@@ -769,6 +772,7 @@ export function FamilyView({
     const bonusChests: FamilyChestItem[] = [
       { id: makeId('chest'), kind: nextLevelRow.level >= 8 ? 'super' : nextLevelRow.level >= 6 ? 'rare' : 'advanced', source: `Lv.${nextLevelRow.level} Upgrade`, createdAt: Date.now() },
     ];
+    const nextChestsAfterUpgrade = [...(family.chests ?? []), ...bonusChests];
     updateFamily(
       (f) => ({
         level: nextLevelRow.level,
@@ -787,6 +791,11 @@ export function FamilyView({
         createdAt: Date.now(),
       },
     );
+    if (user && activeCloudFamilyId) {
+      void syncFamilyChestStateInFirestore(activeCloudFamilyId, {
+        chests: nextChestsAfterUpgrade,
+      });
+    }
     onToast(`Family upgraded to Lv.${nextLevelRow.level}!`);
   };
 
@@ -1148,6 +1157,12 @@ export function FamilyView({
       unlocked: false,
     };
     const firstMeta = CHEST_META[selectedKind];
+    const curWeekForSync = getCurrentWeekKey();
+    const sameWeekForSync = !family.weekKey || family.weekKey === curWeekForSync;
+    const nextClaimedForSync = sameWeekForSync
+      ? [...family.claimedWeeklyChests, target]
+      : [target];
+    const nextChestsForSync = [...(family.chests ?? []), selectedChest];
     setChestSelectorOpen(false);
     updateFamily(
       (f) => {
@@ -1161,6 +1176,12 @@ export function FamilyView({
       },
       { text: `${user?.displayName || 'Leader'} placed ${label} Weekly Chest in To Unlock — timer started!`, kind: 'chest' },
     );
+    if (user && activeCloudFamilyId) {
+      void syncFamilyChestStateInFirestore(activeCloudFamilyId, {
+        chests: nextChestsForSync,
+        claimedWeeklyChests: nextClaimedForSync,
+      });
+    }
     onToast(`${firstMeta.label} To Unlock me rakh diya! Timer started (${formatChestCountdown(firstMeta.openingTimeMs)}).`);
   };
 
@@ -1174,6 +1195,9 @@ export function FamilyView({
       return onToast('Ek time par sirf 1 chest unlock ho sakta hai. Pehle chal raha chest complete hone dein!');
     }
     const meta = CHEST_META[chest.kind];
+    const nextChestsForSync = (family.chests ?? []).map((c) =>
+      c.id === chest.id ? { ...c, unlockStartedAt: now, unlocked: false } : c,
+    );
     setChestSelectorOpen(false);
     setInspectingChest(null);
     updateFamily(
@@ -1184,6 +1208,11 @@ export function FamilyView({
       }),
       { text: `${user?.displayName || 'Leader'} placed ${meta.label} in To Unlock — timer started!`, kind: 'chest' },
     );
+    if (user && activeCloudFamilyId) {
+      void syncFamilyChestStateInFirestore(activeCloudFamilyId, {
+        chests: nextChestsForSync,
+      });
+    }
     onToast(`${meta.label} To Unlock me rakh diya! Timer started (${formatChestCountdown(meta.openingTimeMs)}).`);
   };
 
@@ -1239,6 +1268,9 @@ export function FamilyView({
       if (onSpendCoins) {
         void onSpendCoins(`Instant Unlock ${meta.label}`, meta.openCoinCost, 0).catch(() => {});
       }
+      const nextChestsForSync = (family.chests ?? []).map((c) =>
+        c.id === chest.id ? { ...c, unlocked: true } : c,
+      );
       setInspectingChest(null);
       updateFamily(
         (f) => ({
@@ -1248,6 +1280,11 @@ export function FamilyView({
         }),
         { text: `${user?.displayName || 'Leader'} unlocked ${meta.label} — ready to send!`, kind: 'chest' },
       );
+      if (activeCloudFamilyId) {
+        void syncFamilyChestStateInFirestore(activeCloudFamilyId, {
+          chests: nextChestsForSync,
+        });
+      }
       onToast(`${meta.label} unlock ho gaya! Send karne ke liye chest par tap karein.`);
       return;
     }
@@ -1844,49 +1881,133 @@ export function FamilyView({
       return;
     }
     const meta = CHEST_META[chest.kind];
-    const coins = Math.floor(meta.coinsMin + Math.random() * (meta.coinsMax - meta.coinsMin));
-    const silver = Math.floor(meta.silverMin + Math.random() * (meta.silverMax - meta.silverMin));
     const senderName = user?.displayName || 'Leader';
+    const now = Date.now();
+    const sentChest: FamilyPendingSentChest = {
+      id: makeId('sentchest'),
+      kind: chest.kind,
+      recipientUid: recipient.uid,
+      recipientName: recipient.displayName,
+      senderUid: user?.uid,
+      senderName,
+      sentAt: now,
+    };
+    const msgId = makeId('msg');
+    const msgText = `🎁 ${senderName} sent a ${meta.label} to ${recipient.displayName}`;
+    const nextChestsForSync = (family.chests ?? []).filter((c) => c.id !== chest.id);
+    const nextPendingForSync = [...(family.pendingSentChests ?? []), sentChest];
     setSendingChest(null);
     updateFamily(
       (f) => ({
         chests: (f.chests ?? []).filter((c) => c.id !== chest.id),
+        pendingSentChests: [...(f.pendingSentChests ?? []), sentChest],
+      }),
+      {
+        text: `${senderName} sent a ${meta.label} to ${recipient.displayName}`,
+        kind: 'chest',
+      },
+      {
+        id: msgId,
+        kind: 'system',
+        senderName: 'System',
+        text: msgText,
+        createdAt: now,
+      },
+    );
+    if (user && activeCloudFamilyId) {
+      void syncFamilyChestStateInFirestore(activeCloudFamilyId, {
+        chests: nextChestsForSync,
+        pendingSentChests: nextPendingForSync,
+      });
+      void postFamilyChatMessage({
+        familyId: activeCloudFamilyId,
+        senderUid: user.uid,
+        senderName: 'System',
+        text: msgText,
+        kind: 'system',
+        customMessageId: msgId,
+      }).catch((err) => {
+        console.warn('Family sent chest chat sync failed:', err);
+      });
+    }
+    onToast(`${meta.label} → ${recipient.displayName} ko Family Chat me send kar diya!`);
+  };
+
+  // Recipient claims a sent chest directly from the Family Chat window
+  const handleClaimSentChest = (pending: FamilyPendingSentChest) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    if (pending.recipientUid !== user.uid) {
+      onToast(`Ye chest ${pending.recipientName} ke liye hai. Sirf wahi claim kar sakte hain.`);
+      return;
+    }
+    const meta = CHEST_META[pending.kind];
+    const coins = Math.floor(meta.coinsMin + Math.random() * (meta.coinsMax - meta.coinsMin));
+    const silver = Math.floor(meta.silverMin + Math.random() * (meta.silverMax - meta.silverMin));
+    const claimerName = user.displayName || pending.recipientName;
+    const now = Date.now();
+    const msgId = makeId('msg');
+    const msgText = `🎉 ${claimerName} claimed ${meta.label} from ${pending.senderName}!`;
+    const nextPendingForSync = (family.pendingSentChests ?? []).filter((c) => c.id !== pending.id);
+    setClaimingSentChest(null);
+    updateFamily(
+      (f) => ({
+        pendingSentChests: (f.pendingSentChests ?? []).filter((c) => c.id !== pending.id),
         treasuryCoins: f.treasuryCoins + coins,
         familyCoins: (f.familyCoins ?? 0) + silver,
         barrier: (f.barrier ?? 10) + meta.barrier,
         stealingAttempts: (f.stealingAttempts ?? 2) + meta.steal,
       }),
       {
-        text: `${senderName} sent ${meta.label} to ${recipient.displayName}! (+${coins} Fund, +${silver} Silver Coin, +${meta.barrier} Barrier)`,
+        text: `${claimerName} claimed ${meta.label} from ${pending.senderName}: +${coins} Lio Coin, +${silver} Silver Coin, +${meta.barrier} Barrier`,
         kind: 'chest',
       },
       {
-        id: makeId('msg'),
+        id: msgId,
         kind: 'system',
         senderName: 'System',
-        text: `🎁 ${senderName} sent ${meta.label} to ${recipient.displayName}!`,
-        createdAt: Date.now(),
+        text: msgText,
+        createdAt: now,
       },
     );
-    if (recipient.uid === user?.uid && onAwardCoins && coins > 0) {
-      void onAwardCoins(`Received ${meta.label}`, coins, 0);
+    if (onAwardCoins && coins > 0) {
+      void onAwardCoins(`Claimed ${meta.label}`, coins, 0);
     }
-    if (meta.steal > 0 && recipient.uid === user?.uid && onUpdateExtras) {
+    if (meta.steal > 0 && onUpdateExtras) {
       onUpdateExtras((prev) => ({
         ...prev,
         stealAttempts: prev.stealAttempts + meta.steal,
       }));
     }
+    if (activeCloudFamilyId) {
+      void syncFamilyChestStateInFirestore(activeCloudFamilyId, {
+        pendingSentChests: nextPendingForSync,
+        treasuryDelta: coins,
+        familyCoinsDelta: silver,
+        barrierDelta: meta.barrier,
+      });
+      void postFamilyChatMessage({
+        familyId: activeCloudFamilyId,
+        senderUid: user.uid,
+        senderName: 'System',
+        text: msgText,
+        kind: 'system',
+        customMessageId: msgId,
+      }).catch((err) => {
+        console.warn('Family chest claim chat sync failed:', err);
+      });
+    }
     setChestResult({
-      kind: chest.kind,
+      kind: pending.kind,
       label: meta.label,
       coins,
       silver,
       barrier: meta.barrier,
       steal: meta.steal,
-      sentToName: recipient.displayName,
     });
-    onToast(`${meta.label} → ${recipient.displayName} ko send kar diya!`);
+    onToast(`${meta.label} claimed! +${coins} Lio Coin, +${silver} Silver Coin`);
   };
 
   const roleManageFiltered = useMemo(() => {
@@ -1926,6 +2047,10 @@ export function FamilyView({
       }
     }
 
+    const nextRolesForSync: Record<string, 'Leader' | 'Co-Leader' | 'Elite' | 'Member'> = {
+      ...(family.memberRoles || {}),
+      [targetUid]: nextRole,
+    };
     setMemberRoleOverrides((prev) => ({
       ...prev,
       [targetUid]: nextRole,
@@ -1951,6 +2076,12 @@ export function FamilyView({
       },
     );
 
+    if (user && activeCloudFamilyId) {
+      void syncFamilyChestStateInFirestore(activeCloudFamilyId, {
+        memberRoles: nextRolesForSync,
+      });
+    }
+
     onToast(`${targetName} ko ${nextRole} bana diya gaya!`);
   };
 
@@ -1969,6 +2100,11 @@ export function FamilyView({
     const formerLeaderNextRole: 'Co-Leader' | 'Member' =
       otherCoLeaders < roleQuota.maxCoLeaders && roleQuota.maxCoLeaders > 0 ? 'Co-Leader' : 'Member';
 
+    const nextRolesForSync: Record<string, 'Leader' | 'Co-Leader' | 'Elite' | 'Member'> = {
+      ...(family.memberRoles || {}),
+      [targetUid]: 'Leader',
+      [myUid]: formerLeaderNextRole,
+    };
     setMemberRoleOverrides((prev) => ({
       ...prev,
       [targetUid]: 'Leader',
@@ -1997,6 +2133,12 @@ export function FamilyView({
         createdAt: Date.now(),
       },
     );
+
+    if (user && activeCloudFamilyId) {
+      void syncFamilyChestStateInFirestore(activeCloudFamilyId, {
+        memberRoles: nextRolesForSync,
+      });
+    }
 
     setTransferTarget(null);
     onToast(`Leadership ${targetName} ko transfer ho gayi!`);
@@ -2421,9 +2563,16 @@ export function FamilyView({
             }
 
             if (msg.kind === 'system') {
+              const isChestPill = msg.text.startsWith('🎁') || msg.text.startsWith('🎉');
               return (
                 <div key={msg.id} className="flex justify-center">
-                  <span className="px-3.5 py-1 rounded-lg bg-[#E5E7EB] text-[#6B7280] text-[11px] text-center max-w-[90%]">
+                  <span
+                    className={`px-3.5 py-1 rounded-full text-[11px] text-center max-w-[92%] ${
+                      isChestPill
+                        ? 'bg-[#EEF2F6] border border-[#E2E8F0] text-[#334155] font-bold shadow-2xs'
+                        : 'bg-[#E5E7EB] text-[#6B7280]'
+                    }`}
+                  >
                     {msg.text}
                   </span>
                 </div>
@@ -2747,6 +2896,164 @@ export function FamilyView({
               onExpire={() => setFamilyCombo(null)}
               disabled={familyComboSending}
             />
+          </div>
+        )}
+
+        {/* Floating Sent Chest Badges on Right Side of Family Chat Window (matching screenshot) */}
+        {(() => {
+          const allPending = family.pendingSentChests ?? [];
+          if (allPending.length === 0) return null;
+          const myPending = allPending.filter((c) => c.recipientUid === user?.uid);
+          const listToShow = myPending.length > 0 ? myPending : allPending;
+          const grouped: { kind: ChestKind; items: FamilyPendingSentChest[]; hasMine: boolean }[] = [];
+          const order: ChestKind[] = ['normal', 'advanced', 'rare', 'super'];
+          for (const k of order) {
+            const items = listToShow.filter((c) => c.kind === k);
+            if (items.length > 0) {
+              grouped.push({
+                kind: k,
+                items,
+                hasMine: items.some((c) => c.recipientUid === user?.uid),
+              });
+            }
+          }
+          const ringStyles: Record<ChestKind, string> = {
+            normal: 'from-[#E0F2FE] to-[#7DD3FC] border-[#0284C7]',
+            advanced: 'from-[#FEF3C7] to-[#FCD34D] border-[#D97706]',
+            rare: 'from-[#EDE9FE] to-[#C4B5FD] border-[#7C3AED]',
+            super: 'from-[#FCE7F3] to-[#FDBA74] border-[#E11D48]',
+          };
+
+          return (
+            <div
+              className={`fixed right-3 z-40 flex flex-col gap-3 transition-all ${
+                familyCombo && !giftPickerOpen ? 'bottom-44' : 'bottom-24'
+              }`}
+            >
+              {grouped.map((g) => {
+                const meta = CHEST_META[g.kind];
+                const pickTarget = g.items.find((c) => c.recipientUid === user?.uid) || g.items[0];
+                return (
+                  <button
+                    key={g.kind}
+                    type="button"
+                    onClick={() => setClaimingSentChest(pickTarget)}
+                    title={
+                      g.hasMine
+                        ? `Tap to claim ${meta.label}`
+                        : `Sent to ${pickTarget.recipientName}`
+                    }
+                    className={`relative w-14 h-14 rounded-full bg-gradient-to-br ${ringStyles[g.kind]} border-2 shadow-lg flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 transition-transform ${
+                      g.hasMine ? 'ring-2 ring-white/90 animate-pulse' : 'opacity-90'
+                    }`}
+                  >
+                    <img
+                      src={meta.imageUrl}
+                      alt={meta.label}
+                      className="w-10 h-10 object-contain drop-shadow-sm"
+                    />
+                    <span className="absolute -bottom-1 -right-1 min-w-[24px] px-1.5 py-[1px] rounded-full bg-white text-[#1E1E2E] text-[10px] font-black shadow border border-black/10 tabular-nums">
+                      ×{g.items.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+
+        {/* Claim Sent Chest Modal (inside Family Chat Window) */}
+        {claimingSentChest && (() => {
+          const meta = CHEST_META[claimingSentChest.kind];
+          const isRecipient = Boolean(user?.uid && claimingSentChest.recipientUid === user.uid);
+          return (
+            <div
+              className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4"
+              onClick={() => setClaimingSentChest(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-xs rounded-3xl bg-white p-6 text-center space-y-4 shadow-2xl text-[#1E1E2E]"
+              >
+                <p className={`text-xs font-extrabold uppercase ${isRecipient ? 'text-[#10B981]' : 'text-[#6B7280]'}`}>
+                  {isRecipient ? 'Gift Chest Received!' : 'Sent Family Chest'}
+                </p>
+                <img
+                  src={meta.imageUrl}
+                  alt={meta.label}
+                  className={`w-20 h-20 object-contain mx-auto drop-shadow-md ${isRecipient ? 'animate-bounce' : ''}`}
+                />
+                <div className="space-y-1">
+                  <h4 className="text-lg font-extrabold">{meta.label}</h4>
+                  <p className="text-xs text-[#6B7280] font-semibold">
+                    From: <strong className="text-[#1E1E2E]">{claimingSentChest.senderName}</strong>
+                  </p>
+                  <p className="text-xs text-[#6B7280] font-semibold">
+                    For: <strong className="text-[#1E1E2E]">{claimingSentChest.recipientName}</strong>
+                  </p>
+                </div>
+                {isRecipient ? (
+                  <button
+                    type="button"
+                    onClick={() => handleClaimSentChest(claimingSentChest)}
+                    className="w-full min-h-[44px] rounded-full bg-gradient-to-r from-[#10B981] to-[#059669] hover:brightness-105 text-white text-sm font-extrabold shadow-md cursor-pointer"
+                  >
+                    Claim Reward
+                  </button>
+                ) : (
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                    Ye chest <strong>{claimingSentChest.recipientName}</strong> ke liye hai. Sirf wahi claim kar sakte hain.
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setClaimingSentChest(null)}
+                  className="w-full min-h-[38px] rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Chest Claimed Reward Popup (inside Family Chat Window) */}
+        {chestResult && (
+          <div
+            className="fixed inset-0 z-[75] bg-black/60 flex items-center justify-center p-4"
+            onClick={() => setChestResult(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xs rounded-3xl bg-white p-6 text-center space-y-4 shadow-2xl"
+            >
+              <p className="text-xs font-extrabold uppercase text-[#10B981]">
+                {chestResult.sentToName ? `Sent to ${chestResult.sentToName}!` : 'Reward Claimed!'}
+              </p>
+              <img
+                src={CHEST_META[chestResult.kind].imageUrl}
+                alt={chestResult.label}
+                className="w-20 h-20 object-contain mx-auto drop-shadow-md"
+              />
+              <h4 className="text-lg font-extrabold">{chestResult.label}</h4>
+              <div className="space-y-1.5 text-xs font-bold">
+                <p className="text-[#D97706]">+{chestResult.coins} Lio Coin</p>
+                <p className="text-[#475569] flex items-center justify-center gap-1">
+                  <SilverFamilyCoinIcon size="xs" />+{chestResult.silver} Silver Family Lio Coin
+                </p>
+                <p className="text-[#059669]">+{chestResult.barrier} Barrier Shield</p>
+                {chestResult.steal > 0 && (
+                  <p className="text-[#DC2626]">+{chestResult.steal} Stealing Attempt</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setChestResult(null)}
+                className="w-full min-h-[42px] rounded-full bg-[#10B981] text-white text-sm font-extrabold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
           </div>
         )}
 
