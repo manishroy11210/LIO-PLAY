@@ -4925,7 +4925,6 @@ export function subscribeToFamilies(
         markHealthy();
         const list = snap.docs
           .map((d) => mapPublicFamily(d.data() as Record<string, unknown>))
-          .filter((f) => !isFakeSeededUid(f.leaderUid))
           .sort((a, b) => b.weeklyActiveness - a.weeklyActiveness);
         onData(list);
       },

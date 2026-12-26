@@ -18,6 +18,8 @@ export interface FamilyChestItem {
   kind: 'normal' | 'advanced' | 'rare' | 'super';
   source: string;
   createdAt: number;
+  unlockStartedAt?: number;
+  unlocked?: boolean;
 }
 
 export interface FamilyWonCosmetic {

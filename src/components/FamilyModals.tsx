@@ -796,7 +796,7 @@ export function FamilyBenefitsModal({ onClose }: { onClose: () => void }) {
         <header className="px-5 py-3.5 border-b border-white/15 flex items-center justify-between bg-gradient-to-r from-[#4C1D95] to-[#6D28D9]">
           <h3 className="text-base font-extrabold text-[#FDE047] flex items-center gap-2">
             <Sparkles className="w-4 h-4" />
-            Family Benefits &amp; Rules
+            Family Benefits
           </h3>
           <button
             type="button"
@@ -813,7 +813,6 @@ export function FamilyBenefitsModal({ onClose }: { onClose: () => void }) {
               { id: 'levels', label: 'Lv 1–12 Table' },
               { id: 'weekly', label: 'Weekly Chests' },
               { id: 'authority', label: 'Authority' },
-              { id: 'rules', label: 'Rules & Costs' },
             ] as const
           ).map((t) => (
             <button
@@ -855,9 +854,6 @@ export function FamilyBenefitsModal({ onClose }: { onClose: () => void }) {
 
           {section === 'weekly' && (
             <div className="space-y-2.5">
-              <p className="text-white/85">
-                Weekly Activeness refreshes every Sunday. Reach milestones to unlock chests in Treasury:
-              </p>
               <div className="rounded-2xl overflow-hidden border border-[#F5B731]/30 divide-y divide-white/10 bg-[#3B2261]">
                 {WEEKLY_ACTIVENESS_MILESTONES.map((m) => {
                   const chestMeta = CHEST_META[m.chests[0] ?? 'normal'];
@@ -867,16 +863,24 @@ export function FamilyBenefitsModal({ onClose }: { onClose: () => void }) {
                         <img
                           src={chestMeta.imageUrl}
                           alt={chestMeta.label}
-                          className="w-8 h-8 object-contain shrink-0"
+                          className="w-9 h-9 object-contain shrink-0"
                         />
-                        <span className="font-extrabold text-[#FDE047]">{m.label}</span>
-                        {m.minLevel > 1 && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#9333EA] text-[9px] font-bold">
-                            Lv.{m.minLevel}+
-                          </span>
-                        )}
+                        <div>
+                          <p className="font-extrabold text-[#FDE047] text-xs">{chestMeta.label} ({m.label})</p>
+                          <p className="text-[10px] text-white/80">{m.rewardText}</p>
+                        </div>
                       </div>
-                      <span className="text-white/90 text-right font-semibold">{m.rewardText}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // Trigger claim milestone event
+                          const ev = new CustomEvent('lio_claim_weekly', { detail: { target: m.target, label: m.label, chests: m.chests, minLevel: m.minLevel } });
+                          window.dispatchEvent(ev);
+                        }}
+                        className="px-3 py-1 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-white text-xs font-extrabold shadow cursor-pointer hover:brightness-105"
+                      >
+                        Unlock / Claim
+                      </button>
                     </div>
                   );
                 })}

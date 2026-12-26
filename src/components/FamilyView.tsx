@@ -237,8 +237,13 @@ export function FamilyView({
     silver: number;
     barrier: number;
     steal: number;
+    sentToName?: string;
   } | null>(null);
   const [inspectingChest, setInspectingChest] = useState<FamilyChestItem | null>(null);
+  const [sendingChest, setSendingChest] = useState<FamilyChestItem | null>(null);
+  const [sendChestSearch, setSendChestSearch] = useState('');
+  const [chestSelectorOpen, setChestSelectorOpen] = useState(false);
+  const canSendChestRef = useRef(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [memberRankTab, setMemberRankTab] = useState<MemberRankTab>('contribution');
   const [memberMetric, setMemberMetric] = useState<'coin' | 'activeness'>('coin');
@@ -1123,83 +1128,138 @@ export function FamilyView({
     }
   };
 
-  // Claim Weekly Activeness Chest
+  // Select ONE Weekly Activeness Chest at a time & place it into To Unlock (timer starts ONLY here)
   const handleClaimWeeklyMilestone = (target: number, label: string, kinds: ChestKind[], minLevel: number) => {
     if (family.level < minLevel) return onToast(`Reach Lv.${minLevel} to unlock ${label} milestone.`);
     if (weeklyAct < target) return onToast(`Need ${label} Weekly Activeness first.`);
-    if (effectiveClaimedWeeklyChests.includes(target)) return onToast('Already claimed this week.');
-    const added: FamilyChestItem[] = kinds.map((k) => ({
+    if (effectiveClaimedWeeklyChests.includes(target)) return onToast('Already selected this week.');
+    const now = Date.now();
+    const alreadyUnlocking = (family.chests ?? []).some((c) => isChestUnlocking(c, now));
+    if (alreadyUnlocking) {
+      return onToast('Ek time par sirf 1 chest unlock ho sakta hai. Pehle chal raha chest complete hone dein!');
+    }
+    const selectedKind = kinds[0] ?? 'normal';
+    const selectedChest: FamilyChestItem = {
       id: makeId('chest'),
-      kind: k,
+      kind: selectedKind,
       source: `Weekly ${label}`,
-      createdAt: Date.now(),
-    }));
+      createdAt: now,
+      unlockStartedAt: now,
+      unlocked: false,
+    };
+    const firstMeta = CHEST_META[selectedKind];
+    setChestSelectorOpen(false);
     updateFamily(
       (f) => {
         const curWeek = getCurrentWeekKey();
         const sameWeek = !f.weekKey || f.weekKey === curWeek;
         return {
           claimedWeeklyChests: sameWeek ? [...f.claimedWeeklyChests, target] : [target],
-          chests: [...(f.chests ?? []), ...added],
+          chests: [...(f.chests ?? []), selectedChest],
           weekKey: curWeek,
         };
       },
-      { text: `${user?.displayName || 'Leader'} claimed ${label} Weekly Chests (${kinds.length})!`, kind: 'chest' },
+      { text: `${user?.displayName || 'Leader'} placed ${label} Weekly Chest in To Unlock — timer started!`, kind: 'chest' },
     );
-    onToast(`Unlocked ${kinds.length} chest(s)! Tap Treasury to open.`);
+    onToast(`${firstMeta.label} To Unlock me rakh diya! Timer started (${formatChestCountdown(firstMeta.openingTimeMs)}).`);
   };
 
-  // Open a Treasury Chest (with opening timer & instant open via Lio Coin)
+  // Start unlock timer for a waiting chest (from Shop / Level Upgrade / Gacha) by placing it in To Unlock
+  const handleStartUnlockChest = (chest: FamilyChestItem) => {
+    const now = Date.now();
+    const alreadyUnlocking = (family.chests ?? []).some(
+      (c) => c.id !== chest.id && isChestUnlocking(c, now),
+    );
+    if (alreadyUnlocking) {
+      return onToast('Ek time par sirf 1 chest unlock ho sakta hai. Pehle chal raha chest complete hone dein!');
+    }
+    const meta = CHEST_META[chest.kind];
+    setChestSelectorOpen(false);
+    setInspectingChest(null);
+    updateFamily(
+      (f) => ({
+        chests: (f.chests ?? []).map((c) =>
+          c.id === chest.id ? { ...c, unlockStartedAt: now, unlocked: false } : c,
+        ),
+      }),
+      { text: `${user?.displayName || 'Leader'} placed ${meta.label} in To Unlock — timer started!`, kind: 'chest' },
+    );
+    onToast(`${meta.label} To Unlock me rakh diya! Timer started (${formatChestCountdown(meta.openingTimeMs)}).`);
+  };
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ target: number; label: string; chests: ChestKind[]; minLevel: number }>).detail;
+      if (detail) {
+        setBenefitsOpen(false);
+        handleClaimWeeklyMilestone(detail.target, detail.label, detail.chests, detail.minLevel);
+      }
+    };
+    window.addEventListener('lio_claim_weekly', handler as EventListener);
+    return () => window.removeEventListener('lio_claim_weekly', handler as EventListener);
+  }, [handleClaimWeeklyMilestone]);
+
+  // Live 1-second tick ONLY when a chest placed in To Unlock has its timer running or is inspected
+  useEffect(() => {
+    const now = Date.now();
+    const hasUnlockingChest = (family.chests ?? []).some((c) => isChestUnlocking(c, now));
+    if (!hasUnlockingChest && !inspectingChest) return;
+    const id = window.setInterval(() => setWeekClockTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [family.chests, inspectingChest]);
+
+  // Open a Treasury Chest (when timer finishes it stays in Unlocked section until user taps Open/Claim)
   const handleOpenChest = (chest: FamilyChestItem, instantWithCoins = false) => {
     const meta = CHEST_META[chest.kind];
     const now = Date.now();
-    const createdAt = chest.createdAt || now;
-    const elapsed = now - createdAt;
-    const remainingMs = meta.openingTimeMs - elapsed;
+    const unlockedNow = isChestUnlocked(chest, now);
 
-    if (remainingMs > 0 && !instantWithCoins) {
-      setInspectingChest(chest);
-      return;
+    if (!unlockedNow) {
+      if (typeof chest.unlockStartedAt !== 'number') {
+        if (!instantWithCoins) {
+          handleStartUnlockChest(chest);
+          return;
+        }
+      } else if (!instantWithCoins) {
+        setInspectingChest(chest);
+        return;
+      }
     }
 
-    if (instantWithCoins) {
+    // Paying coins skips timer and moves the chest straight to the spot beside To Unlock (not auto-claimed)
+    if (instantWithCoins && !unlockedNow) {
       if (!user) {
         onSignIn();
         return;
       }
       if (user.coins < meta.openCoinCost) {
-        onToast(`Need ${meta.openCoinCost.toLocaleString()} Lio Coin to open immediately.`);
+        onToast(`Need ${meta.openCoinCost.toLocaleString()} Lio Coin to unlock immediately.`);
         return;
       }
-      // Deduct coins via onSpendCoins if available
       if (onSpendCoins) {
-        void onSpendCoins(`Instant Open ${meta.label}`, meta.openCoinCost, 0).catch(() => {});
+        void onSpendCoins(`Instant Unlock ${meta.label}`, meta.openCoinCost, 0).catch(() => {});
       }
+      setInspectingChest(null);
+      updateFamily(
+        (f) => ({
+          chests: (f.chests ?? []).map((c) =>
+            c.id === chest.id ? { ...c, unlocked: true } : c,
+          ),
+        }),
+        { text: `${user?.displayName || 'Leader'} unlocked ${meta.label} — ready to send!`, kind: 'chest' },
+      );
+      onToast(`${meta.label} unlock ho gaya! Send karne ke liye chest par tap karein.`);
+      return;
     }
 
-    const coins = Math.floor(meta.coinsMin + Math.random() * (meta.coinsMax - meta.coinsMin));
-    const silver = Math.floor(meta.silverMin + Math.random() * (meta.silverMax - meta.silverMin));
-    setInspectingChest(null);
-    updateFamily(
-      (f) => ({
-        chests: (f.chests ?? []).filter((c) => c.id !== chest.id),
-        treasuryCoins: f.treasuryCoins + coins,
-        familyCoins: (f.familyCoins ?? 0) + silver,
-        barrier: (f.barrier ?? 10) + meta.barrier,
-        stealingAttempts: (f.stealingAttempts ?? 2) + meta.steal,
-      }),
-      {
-        text: `Opened ${meta.label}: +${coins} Fund, +${silver} Silver Coin, +${meta.barrier} Barrier`,
-        kind: 'chest',
-      },
-    );
-    if (meta.steal > 0 && onUpdateExtras) {
-      onUpdateExtras((prev) => ({
-        ...prev,
-        stealAttempts: prev.stealAttempts + meta.steal,
-      }));
+    // Chest is unlocked -> ONLY Leader or Co-Leader can send it to any family member!
+    if (!canSendChestRef.current) {
+      onToast('Sirf Family Leader ya Co-Leader hi chest send kar sakte hain.');
+      return;
     }
-    setChestResult({ kind: chest.kind, label: meta.label, coins, silver, barrier: meta.barrier, steal: meta.steal });
+    setInspectingChest(null);
+    setSendChestSearch('');
+    setSendingChest(chest);
   };
 
   // Family Gacha Spin:
@@ -1761,6 +1821,73 @@ export function FamilyView({
     if (!q) return allFamilyMembers;
     return allFamilyMembers.filter((m) => m.displayName.toLowerCase().includes(q));
   }, [allFamilyMembers, memberSearch]);
+
+  // Only Family Leader or Co-Leader has authority to send unlocked chests to members
+  const myFamilyRoleLabel = useMemo(() => {
+    if (!user?.uid) return undefined;
+    return allFamilyMembers.find((m) => m.uid === user.uid)?.roleLabel;
+  }, [allFamilyMembers, user?.uid]);
+
+  const canSendChest = Boolean(
+    isLeader ||
+    family.role === 'Co-Leader' ||
+    myFamilyRoleLabel === 'Co-Leader'
+  );
+  canSendChestRef.current = canSendChest;
+
+  const handleSendChestToMember = (
+    chest: FamilyChestItem,
+    recipient: { uid: string; displayName: string },
+  ) => {
+    if (!canSendChest) {
+      onToast('Sirf Family Leader ya Co-Leader hi chest send kar sakte hain.');
+      return;
+    }
+    const meta = CHEST_META[chest.kind];
+    const coins = Math.floor(meta.coinsMin + Math.random() * (meta.coinsMax - meta.coinsMin));
+    const silver = Math.floor(meta.silverMin + Math.random() * (meta.silverMax - meta.silverMin));
+    const senderName = user?.displayName || 'Leader';
+    setSendingChest(null);
+    updateFamily(
+      (f) => ({
+        chests: (f.chests ?? []).filter((c) => c.id !== chest.id),
+        treasuryCoins: f.treasuryCoins + coins,
+        familyCoins: (f.familyCoins ?? 0) + silver,
+        barrier: (f.barrier ?? 10) + meta.barrier,
+        stealingAttempts: (f.stealingAttempts ?? 2) + meta.steal,
+      }),
+      {
+        text: `${senderName} sent ${meta.label} to ${recipient.displayName}! (+${coins} Fund, +${silver} Silver Coin, +${meta.barrier} Barrier)`,
+        kind: 'chest',
+      },
+      {
+        id: makeId('msg'),
+        kind: 'system',
+        senderName: 'System',
+        text: `🎁 ${senderName} sent ${meta.label} to ${recipient.displayName}!`,
+        createdAt: Date.now(),
+      },
+    );
+    if (recipient.uid === user?.uid && onAwardCoins && coins > 0) {
+      void onAwardCoins(`Received ${meta.label}`, coins, 0);
+    }
+    if (meta.steal > 0 && recipient.uid === user?.uid && onUpdateExtras) {
+      onUpdateExtras((prev) => ({
+        ...prev,
+        stealAttempts: prev.stealAttempts + meta.steal,
+      }));
+    }
+    setChestResult({
+      kind: chest.kind,
+      label: meta.label,
+      coins,
+      silver,
+      barrier: meta.barrier,
+      steal: meta.steal,
+      sentToName: recipient.displayName,
+    });
+    onToast(`${meta.label} → ${recipient.displayName} ko send kar diya!`);
+  };
 
   const roleManageFiltered = useMemo(() => {
     const q = roleManageSearch.trim().toLowerCase();
@@ -3246,7 +3373,7 @@ export function FamilyView({
                   })}
                 </div>
 
-                {/* To Unlock: All weekly chests available to unlock one by one */}
+                {/* To Unlock: Select weekly chests one by one */}
                 <div className="pt-2 border-t border-[#EEF0F4] space-y-1.5">
                   <p className="text-[11px] font-extrabold text-[#374151]">To Unlock Weekly Chests:</p>
                   <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -3255,16 +3382,32 @@ export function FamilyView({
                       const chestMeta = CHEST_META[chestKind];
                       const reached = weeklyAct >= m.target && family.level >= m.minLevel;
                       const claimed = effectiveClaimedWeeklyChests.includes(m.target);
+                      const now = Date.now();
+                      const hasActiveChest = chests.some((c) => isChestUnlocking(c, now));
+                      const activeMatch = claimed
+                        ? chests.find(
+                            (c) =>
+                              (isChestUnlocking(c, now) || isChestUnlocked(c, now)) &&
+                              ((c.kind === chestKind && c.source === `Weekly ${m.label}`) || c.kind === chestKind),
+                          )
+                        : undefined;
+                      const matchReady = activeMatch ? isChestUnlocked(activeMatch, now) : false;
+                      const matchRemainingMs =
+                        activeMatch && !matchReady && typeof activeMatch.unlockStartedAt === 'number'
+                          ? Math.max(0, chestMeta.openingTimeMs - (now - activeMatch.unlockStartedAt))
+                          : 0;
 
                       return (
                         <div
                           key={`unlock_${m.target}`}
                           className={`shrink-0 rounded-xl px-2 py-1.5 border flex items-center gap-2 ${
-                            claimed
-                              ? 'bg-emerald-50 border-emerald-200 opacity-75'
-                              : reached
-                                ? 'bg-amber-50 border-amber-300 shadow-xs'
-                                : 'bg-gray-50 border-gray-200'
+                            activeMatch && !matchReady
+                              ? 'bg-amber-50 border-amber-300 shadow-xs'
+                              : claimed
+                                ? 'bg-emerald-50 border-emerald-200'
+                                : reached && !hasActiveChest
+                                  ? 'bg-amber-50 border-amber-300 shadow-xs'
+                                  : 'bg-gray-50 border-gray-200'
                           }`}
                         >
                           <img src={chestMeta.imageUrl} alt={chestMeta.label} className="w-8 h-8 object-contain" />
@@ -3273,19 +3416,50 @@ export function FamilyView({
                               {chestMeta.shortLabel} ({m.label})
                             </p>
                             <div className="flex items-center gap-1.5">
-                              <span className={`text-[9px] font-black ${claimed ? 'text-emerald-700' : reached ? 'text-amber-700' : 'text-gray-400'}`}>
-                                {claimed ? 'Unlocked' : 'Lock'}
-                              </span>
-                              {!claimed && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleClaimWeeklyMilestone(m.target, m.label, m.chests, m.minLevel)}
-                                  className={`px-2 py-0.5 rounded-md text-[9px] font-extrabold text-white cursor-pointer ${
-                                    reached ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-gray-400 hover:bg-gray-500'
-                                  }`}
-                                >
-                                  {reached ? 'Claim' : 'Unlock'}
-                                </button>
+                              {activeMatch ? (
+                                matchReady ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenChest(activeMatch)}
+                                    className={`px-2 py-0.5 rounded-md text-[9px] font-extrabold cursor-pointer ${
+                                      canSendChest
+                                        ? 'text-white bg-emerald-600 hover:bg-emerald-700'
+                                        : 'text-gray-600 bg-gray-200'
+                                    }`}
+                                  >
+                                    {canSendChest ? 'Send' : 'Unlocked'}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenChest(activeMatch)}
+                                    className="px-2 py-0.5 rounded-md text-[9px] font-extrabold text-amber-800 bg-amber-200 tabular-nums cursor-pointer"
+                                  >
+                                    ⏱ {formatChestCountdown(matchRemainingMs)}
+                                  </button>
+                                )
+                              ) : claimed ? (
+                                <span className="text-[9px] font-black text-emerald-700">Opened</span>
+                              ) : reached ? (
+                                hasActiveChest ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClaimWeeklyMilestone(m.target, m.label, m.chests, m.minLevel)}
+                                    className="px-2 py-0.5 rounded-md text-[9px] font-extrabold text-gray-600 bg-gray-200 cursor-pointer"
+                                  >
+                                    Wait
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClaimWeeklyMilestone(m.target, m.label, m.chests, m.minLevel)}
+                                    className="px-2 py-0.5 rounded-md text-[9px] font-extrabold text-white bg-gradient-to-r from-[#F59E0B] to-[#D97706] hover:brightness-105 cursor-pointer"
+                                  >
+                                    Select
+                                  </button>
+                                )
+                              ) : (
+                                <span className="text-[9px] font-black text-gray-400">Locked</span>
                               )}
                             </div>
                           </div>
@@ -3368,54 +3542,84 @@ export function FamilyView({
                 </div>
               </div>
 
-              {/* Chests to Unlock Row */}
-              <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pt-1">
-                <button
-                  type="button"
-                  onClick={() => setBenefitsOpen(true)}
-                  className="shrink-0 pr-3 border-r border-[#EEF0F4] text-center group cursor-pointer"
-                  title="Claim & Add Weekly Chests"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FEF3C7] to-[#FDE68A] border-2 border-dashed border-[#F59E0B] flex items-center justify-center text-amber-700 text-xl mx-auto group-hover:scale-105 transition-transform shadow-xs">
-                    +
-                  </div>
-                  <p className="text-[11px] text-[#D97706] font-extrabold mt-1">To Unlock</p>
-                </button>
+              {/* Chests to Unlock Row (exact compact tile spot beside To Unlock: shows timer while unlocking, then Send once unlocked) */}
+              {(() => {
+                const now = Date.now();
+                const visibleChests = chests.filter(
+                  (c) => isChestUnlocking(c, now) || isChestUnlocked(c, now),
+                );
+                const waitingCount = chests.filter(
+                  (c) => !isChestUnlocking(c, now) && !isChestUnlocked(c, now),
+                ).length;
 
-                {chests.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-between px-2">
-                    <p className="text-xs text-[#9CA3AF] font-medium">No chest in progress. Claim weekly activeness chests above!</p>
-                  </div>
-                ) : (
-                  chests.map((c) => {
-                    const meta = CHEST_META[c.kind];
-                    const now = Date.now();
-                    const createdAt = c.createdAt || now;
-                    const elapsed = now - createdAt;
-                    const remainingMs = meta.openingTimeMs - elapsed;
-                    const ready = remainingMs <= 0;
-                    const minsLeft = Math.ceil(remainingMs / 60000);
+                return (
+                  <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setChestSelectorOpen(true)}
+                      className="shrink-0 pr-3 border-r border-[#EEF0F4] text-center group cursor-pointer"
+                      title="Select Weekly Chest to Unlock"
+                    >
+                      <div className="w-12 h-12 rounded-xl bg-[#F3F4F6] flex items-center justify-center text-2xl mx-auto group-hover:scale-105 transition-transform shadow-xs">
+                        🧳
+                      </div>
+                      <p className="text-[11px] text-[#6B7280] font-semibold mt-1">To Unlock</p>
+                    </button>
 
-                    return (
+                    {visibleChests.length === 0 ? (
                       <button
-                        key={c.id}
                         type="button"
-                        onClick={() => handleOpenChest(c)}
-                        className={`shrink-0 px-3 py-2 rounded-2xl bg-gradient-to-br ${meta.bg} border border-black/5 text-center cursor-pointer hover:scale-105 transition-transform flex flex-col items-center gap-0.5 relative`}
+                        onClick={() => setChestSelectorOpen(true)}
+                        className="flex-1 text-center text-sm text-[#9CA3AF] hover:text-[#6B7280] font-medium cursor-pointer"
                       >
-                        <img
-                          src={meta.imageUrl}
-                          alt={meta.label}
-                          className="w-10 h-10 object-contain drop-shadow-xs"
-                        />
-                        <p className="text-[10px] font-extrabold leading-tight" style={{ color: meta.color }}>
-                          {ready ? 'Open' : `${minsLeft}m`}
-                        </p>
+                        {waitingCount > 0
+                          ? `${waitingCount} chest ready • Tap To Unlock`
+                          : 'No chest'}
                       </button>
-                    );
-                  })
-                )}
-              </div>
+                    ) : (
+                      visibleChests.map((c) => {
+                        const meta = CHEST_META[c.kind];
+                        const ready = isChestUnlocked(c, now);
+                        const remainingMs =
+                          !ready && typeof c.unlockStartedAt === 'number'
+                            ? Math.max(0, meta.openingTimeMs - (now - c.unlockStartedAt))
+                            : 0;
+
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => handleOpenChest(c)}
+                            className={`shrink-0 w-[68px] px-2 py-2 rounded-2xl bg-gradient-to-br ${meta.bg} border text-center cursor-pointer hover:scale-105 transition-transform flex flex-col items-center gap-1 relative ${
+                              ready
+                                ? 'border-emerald-400 ring-1 ring-emerald-200 shadow-xs'
+                                : 'border-black/5'
+                            }`}
+                          >
+                            <img
+                              src={meta.imageUrl}
+                              alt={meta.label}
+                              className={`w-10 h-10 object-contain drop-shadow-xs ${
+                                ready ? '' : 'animate-pulse'
+                              }`}
+                            />
+                            <p
+                              className="text-[10px] font-extrabold leading-none tabular-nums"
+                              style={{ color: ready ? '#059669' : meta.color }}
+                            >
+                              {ready
+                                ? canSendChest
+                                  ? 'Send'
+                                  : 'Unlocked'
+                                : formatChestCountdown(remainingMs)}
+                            </p>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                );
+              })()}
             </section>
 
             {/* Announcement Card */}
@@ -4544,10 +4748,10 @@ export function FamilyView({
       {inspectingChest && (() => {
         const meta = CHEST_META[inspectingChest.kind];
         const now = Date.now();
-        const createdAt = inspectingChest.createdAt || now;
-        const elapsed = now - createdAt;
-        const remainingMs = Math.max(0, meta.openingTimeMs - elapsed);
-        const minsLeft = Math.ceil(remainingMs / 60000);
+        const ready = isChestUnlocked(inspectingChest, now);
+        const hasStarted = typeof inspectingChest.unlockStartedAt === 'number';
+        const elapsed = hasStarted ? now - (inspectingChest.unlockStartedAt as number) : 0;
+        const remainingMs = hasStarted ? Math.max(0, meta.openingTimeMs - elapsed) : 0;
 
         return (
           <div
@@ -4558,31 +4762,79 @@ export function FamilyView({
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-xs rounded-3xl bg-white p-6 text-center space-y-4 shadow-2xl text-[#1E1E2E]"
             >
-              <p className="text-xs font-extrabold uppercase text-[#D97706]">Chest Opening Timer</p>
+              <p className={`text-xs font-extrabold uppercase ${ready ? 'text-[#059669]' : 'text-[#D97706]'}`}>
+                {ready ? 'Chest Unlocked!' : hasStarted ? 'Chest Opening Timer' : 'Ready To Unlock'}
+              </p>
               <img
                 src={meta.imageUrl}
                 alt={meta.label}
-                className="w-20 h-20 object-contain mx-auto drop-shadow-md animate-pulse"
+                className={`w-20 h-20 object-contain mx-auto drop-shadow-md ${hasStarted && !ready ? 'animate-pulse' : ''}`}
               />
               <h4 className="text-lg font-extrabold">{meta.label}</h4>
-              <p className="text-xs text-[#4B5563] leading-relaxed">
-                Opening in progress... <strong className="text-amber-600">{minsLeft} minutes</strong> remaining. Or open instantly with Lio Coin!
-              </p>
+              {!hasStarted ? (
+                <p className="text-xs text-[#4B5563] leading-relaxed">
+                  Select karke <strong>To Unlock</strong> me rakhne par timer start hoga.
+                </p>
+              ) : ready ? (
+                <p className="text-xs text-[#059669] font-bold leading-relaxed">
+                  {canSendChest
+                    ? 'Chest unlock ho gaya! Ab ise family ke kisi bhi member ko send kar sakte hain.'
+                    : 'Chest unlock ho gaya! Sirf Leader ya Co-Leader hi ise send kar sakte hain.'}
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  <p className="text-2xl font-black text-amber-600 tabular-nums tracking-wide">
+                    {formatChestCountdown(remainingMs)}
+                  </p>
+                  <p className="text-xs text-[#4B5563] leading-relaxed">
+                    Unlocking in progress. Timer khatam hone par chest yahan <strong>Send</strong> ke liye ready ho jayega.
+                  </p>
+                </div>
+              )}
               <div className="space-y-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleOpenChest(inspectingChest, true)}
-                  className="w-full min-h-[42px] rounded-full bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                >
-                  <LioCoinIcon size="xs" />
-                  <span>Open Instantly ({meta.openCoinCost.toLocaleString()} Lio Coin)</span>
-                </button>
+                {!hasStarted ? (
+                  <button
+                    type="button"
+                    onClick={() => handleStartUnlockChest(inspectingChest)}
+                    className="w-full min-h-[42px] rounded-full bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <span>Select for To Unlock</span>
+                  </button>
+                ) : ready ? (
+                  canSendChest ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = inspectingChest;
+                        setInspectingChest(null);
+                        setSendChestSearch('');
+                        setSendingChest(target);
+                      }}
+                      className="w-full min-h-[42px] rounded-full bg-[#10B981] hover:bg-[#059669] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                    >
+                      <span>Send</span>
+                    </button>
+                  ) : (
+                    <div className="w-full min-h-[40px] rounded-full bg-gray-100 text-gray-500 text-xs font-bold flex items-center justify-center">
+                      Sirf Leader / Co-Leader send kar sakte hain
+                    </div>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenChest(inspectingChest, true)}
+                    className="w-full min-h-[42px] rounded-full bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <LioCoinIcon size="xs" />
+                    <span>Unlock Now ({meta.openCoinCost.toLocaleString()} Lio Coin)</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setInspectingChest(null)}
                   className="w-full min-h-[38px] rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold cursor-pointer transition-colors"
                 >
-                  Wait
+                  {ready ? 'Close' : 'Wait'}
                 </button>
               </div>
             </div>
@@ -4590,7 +4842,112 @@ export function FamilyView({
         );
       })()}
 
-      {/* Chest Open Result Popup */}
+      {/* Send Unlocked Chest to Family Member Modal (Leader & Co-Leader ONLY) */}
+      {sendingChest && (() => {
+        const meta = CHEST_META[sendingChest.kind];
+        const q = sendChestSearch.trim().toLowerCase();
+        const filteredMembers = q
+          ? allFamilyMembers.filter((m) => m.displayName.toLowerCase().includes(q))
+          : allFamilyMembers;
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4"
+            onClick={() => setSendingChest(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-3xl bg-white p-5 space-y-3 shadow-2xl text-[#1E1E2E] max-h-[82vh] flex flex-col"
+            >
+              <header className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img src={meta.imageUrl} alt={meta.label} className="w-9 h-9 object-contain shrink-0" />
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-extrabold truncate">Send {meta.label}</h3>
+                    <p className="text-[10px] font-semibold text-gray-500">Leader / Co-Leader only</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSendingChest(null)}
+                  className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </header>
+
+              {!canSendChest ? (
+                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-center text-xs font-bold text-red-700">
+                  Sirf Family Leader ya Co-Leader hi chest send kar sakte hain.
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    value={sendChestSearch}
+                    onChange={(e) => setSendChestSearch(e.target.value)}
+                    placeholder="Search family member..."
+                    className="w-full h-9 px-3 rounded-xl bg-[#F5F6FA] text-xs text-[#1E1E2E] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-[#10B981]"
+                  />
+
+                  <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+                    {filteredMembers.length === 0 ? (
+                      <p className="text-center text-xs text-gray-400 py-6 font-medium">
+                        No member found
+                      </p>
+                    ) : (
+                      filteredMembers.map((m) => (
+                        <div
+                          key={m.uid}
+                          className="p-2.5 rounded-2xl bg-gray-50 border border-gray-200 flex items-center justify-between gap-2.5"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {m.photoURL ? (
+                              <img
+                                src={m.photoURL}
+                                alt={m.displayName}
+                                className="w-9 h-9 rounded-full object-cover shrink-0 border border-white shadow-xs"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#2DD4BF] to-[#0EA5E9] text-white text-xs font-black flex items-center justify-center shrink-0">
+                                {m.displayName.slice(0, 1).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-gray-900 truncate">
+                                {m.displayName}
+                                {m.uid === user?.uid ? ' (You)' : ''}
+                              </p>
+                              <p className="text-[10px] font-bold text-gray-500">
+                                {m.roleLabel === 'Leader'
+                                  ? '👑 Leader'
+                                  : m.roleLabel === 'Co-Leader'
+                                    ? '🛡️ Co-Leader'
+                                    : m.roleLabel === 'Elite'
+                                      ? '⭐ Elite'
+                                      : 'Member'}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSendChestToMember(sendingChest, { uid: m.uid, displayName: m.displayName })}
+                            className="shrink-0 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs cursor-pointer"
+                          >
+                            Send
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Chest Sent / Open Result Popup */}
       {chestResult && (
         <div
           className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4"
@@ -4600,7 +4957,9 @@ export function FamilyView({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-xs rounded-3xl bg-white p-6 text-center space-y-4 shadow-2xl"
           >
-            <p className="text-xs font-extrabold uppercase text-[#F59E0B]">Chest Opened!</p>
+            <p className="text-xs font-extrabold uppercase text-[#10B981]">
+              {chestResult.sentToName ? `Sent to ${chestResult.sentToName}!` : 'Chest Opened!'}
+            </p>
             <img
               src={CHEST_META[chestResult.kind].imageUrl}
               alt={chestResult.label}
@@ -4622,7 +4981,7 @@ export function FamilyView({
               onClick={() => setChestResult(null)}
               className="w-full min-h-[42px] rounded-full bg-[#10B981] text-white text-sm font-extrabold cursor-pointer"
             >
-              Claimed!
+              Done
             </button>
           </div>
         </div>
@@ -4805,6 +5164,18 @@ export function FamilyView({
         </div>
       )}
       {memberProfileOverlays}
+      {chestSelectorOpen && (
+        <ChestSelectorModal
+          family={family}
+          weeklyAct={weeklyAct}
+          effectiveClaimedWeeklyChests={effectiveClaimedWeeklyChests}
+          canSendChest={canSendChest}
+          onClose={() => setChestSelectorOpen(false)}
+          onOpenChest={handleOpenChest}
+          onStartUnlockChest={handleStartUnlockChest}
+          onClaimMilestone={handleClaimWeeklyMilestone}
+        />
+      )}
     </div>
   );
 }
@@ -4993,6 +5364,301 @@ function DonateModal({
         >
           {donating ? 'Donating...' : 'DONATE'}
         </button>
+      </div>
+    </div>
+  );
+}
+
+function formatChestCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+function isChestUnlocked(c: FamilyChestItem, now: number): boolean {
+  if (c.unlocked) return true;
+  if (typeof c.unlockStartedAt !== 'number') return false;
+  return now - c.unlockStartedAt >= CHEST_META[c.kind].openingTimeMs;
+}
+
+function isChestUnlocking(c: FamilyChestItem, now: number): boolean {
+  return typeof c.unlockStartedAt === 'number' && !isChestUnlocked(c, now);
+}
+
+interface ChestSelectorModalProps {
+  family: FamilyState;
+  weeklyAct?: number;
+  effectiveClaimedWeeklyChests?: number[];
+  canSendChest?: boolean;
+  onClose: () => void;
+  onOpenChest: (chest: FamilyChestItem) => void;
+  onStartUnlockChest: (chest: FamilyChestItem) => void;
+  onClaimMilestone: (target: number, label: string, kinds: ChestKind[], minLevel: number) => void;
+}
+
+export function ChestSelectorModal({
+  family,
+  weeklyAct,
+  effectiveClaimedWeeklyChests,
+  canSendChest = false,
+  onClose,
+  onOpenChest,
+  onStartUnlockChest,
+  onClaimMilestone,
+}: ChestSelectorModalProps) {
+  const [, setTick] = useState(0);
+  const allChests = family.chests ?? [];
+  const tickNow = Date.now();
+  const activeUnlockingChest = allChests.find((c) => isChestUnlocking(c, tickNow));
+  useEffect(() => {
+    if (!activeUnlockingChest) return;
+    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [activeUnlockingChest]);
+
+  const claimedWeekly = effectiveClaimedWeeklyChests ?? family.claimedWeeklyChests ?? [];
+  const currentWeeklyAct = weeklyAct ?? family.weeklyActiveness ?? 0;
+  const activeChests = family.chests ?? [];
+  const now = Date.now();
+  const unlockedChests = activeChests.filter((c) => isChestUnlocked(c, now));
+  const waitingChests = activeChests.filter((c) => !isChestUnlocking(c, now) && !isChestUnlocked(c, now));
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-3xl bg-white p-5 space-y-4 shadow-2xl text-[#1E1E2E] max-h-[85vh] flex flex-col"
+      >
+        <header className="flex items-center justify-between border-b border-gray-100 pb-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xl">🧳</span>
+            <h3 className="text-base font-extrabold">Weekly Chests To Unlock</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </header>
+
+        <div className="flex-1 overflow-y-auto space-y-3 pr-0.5">
+          <p className="text-xs text-gray-500 leading-relaxed">
+            Ek time par sirf 1 chest select kar sakte hain. Timer khatam hone par chest <strong>To Unlock</strong> ke bagal aa jayega — sirf <strong>Leader / Co-Leader</strong> use member ko <strong>Send</strong> kar sakte hain.
+          </p>
+
+          {unlockedChests.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-extrabold text-emerald-700">Unlocked (Ready to Send):</p>
+              {unlockedChests.map((c) => {
+                const meta = CHEST_META[c.kind];
+                return (
+                  <div
+                    key={c.id}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 bg-gradient-to-br ${meta.bg} border-emerald-400`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <img src={meta.imageUrl} alt={meta.label} className="w-8 h-8 object-contain shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-extrabold text-gray-900 truncate">{meta.label}</p>
+                        <p className="text-[10px] font-extrabold text-emerald-700">
+                          {canSendChest ? 'Unlocked • Ready to send' : 'Leader / Co-Leader only'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenChest(c);
+                      }}
+                      className={`shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-extrabold cursor-pointer ${
+                        canSendChest
+                          ? 'text-white bg-emerald-600 hover:bg-emerald-700'
+                          : 'text-gray-600 bg-gray-200'
+                      }`}
+                    >
+                      {canSendChest ? 'Send' : 'Locked'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {activeUnlockingChest && (() => {
+            const activeMeta = CHEST_META[activeUnlockingChest.kind];
+            const remMs = Math.max(
+              0,
+              activeMeta.openingTimeMs - (now - (activeUnlockingChest.unlockStartedAt as number)),
+            );
+            return (
+              <div className="p-2.5 rounded-xl border flex items-center justify-between gap-2 bg-gradient-to-br from-amber-50 to-orange-50 border-amber-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <img src={activeMeta.imageUrl} alt={activeMeta.label} className="w-8 h-8 object-contain shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-extrabold text-gray-900 truncate">
+                      {activeMeta.label} (To Unlock)
+                    </p>
+                    <p className="text-[10px] font-extrabold tabular-nums text-amber-700">
+                      ⏱ {formatChestCountdown(remMs)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenChest(activeUnlockingChest);
+                  }}
+                  className="shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-extrabold text-white cursor-pointer bg-amber-600 hover:bg-amber-700"
+                >
+                  Speed up
+                </button>
+              </div>
+            );
+          })()}
+
+          {waitingChests.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-extrabold text-gray-700">Available Chests (No timer yet):</p>
+              {waitingChests.map((c) => {
+                const meta = CHEST_META[c.kind];
+                const hasActiveChest = Boolean(activeUnlockingChest);
+                return (
+                  <div
+                    key={c.id}
+                    className="p-3 rounded-2xl bg-gray-50 border border-gray-200 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <img src={meta.imageUrl} alt={meta.label} className="w-11 h-11 object-contain" />
+                      <div>
+                        <p className="text-xs font-extrabold text-gray-900">{meta.label}</p>
+                        <p className="text-[10px] text-gray-500 font-semibold">{c.source}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onStartUnlockChest(c)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${
+                        hasActiveChest
+                          ? 'bg-gray-200 text-gray-600'
+                          : 'bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-white shadow-sm hover:brightness-105'
+                      }`}
+                    >
+                      {hasActiveChest ? 'Wait' : 'Select'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            {WEEKLY_ACTIVENESS_MILESTONES.map((m) => {
+              const chestKind = m.chests[0] ?? 'normal';
+              const chestMeta = CHEST_META[chestKind];
+              const claimed = claimedWeekly.includes(m.target);
+              const reached = currentWeeklyAct >= m.target && family.level >= m.minLevel;
+              const hasActiveChest = Boolean(activeUnlockingChest);
+              const activeMatch = claimed
+                ? activeChests.find(
+                    (c) =>
+                      (isChestUnlocking(c, now) || isChestUnlocked(c, now)) &&
+                      ((c.kind === chestKind && c.source === `Weekly ${m.label}`) || c.kind === chestKind),
+                  )
+                : undefined;
+              const matchReady = activeMatch ? isChestUnlocked(activeMatch, now) : false;
+              const matchRemainingMs =
+                activeMatch && !matchReady && typeof activeMatch.unlockStartedAt === 'number'
+                  ? Math.max(0, chestMeta.openingTimeMs - (now - activeMatch.unlockStartedAt))
+                  : 0;
+
+              return (
+                <div
+                  key={m.target}
+                  className={`p-3 rounded-2xl border flex items-center justify-between gap-3 ${
+                    activeMatch && !matchReady
+                      ? 'bg-amber-50/70 border-amber-200'
+                      : matchReady
+                        ? 'bg-emerald-50/70 border-emerald-200'
+                        : 'bg-gray-50 border-gray-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <img src={chestMeta.imageUrl} alt={chestMeta.label} className="w-11 h-11 object-contain" />
+                    <div>
+                      <p className="text-xs font-extrabold text-gray-900">{chestMeta.label}</p>
+                      <p className="text-[10px] text-gray-500 font-semibold">
+                        {m.label} Weekly Activeness
+                      </p>
+                    </div>
+                  </div>
+
+                  {activeMatch ? (
+                    matchReady ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenChest(activeMatch);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold shadow-sm cursor-pointer ${
+                          canSendChest
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            : 'bg-gray-200 text-gray-600'
+                        }`}
+                      >
+                        {canSendChest ? 'Send' : 'Unlocked'}
+                      </button>
+                    ) : (
+                      <span className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-800 text-xs font-extrabold tabular-nums">
+                        ⏱ {formatChestCountdown(matchRemainingMs)}
+                      </span>
+                    )
+                  ) : claimed ? (
+                    <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold">
+                      Opened
+                    </span>
+                  ) : reached ? (
+                    hasActiveChest ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClaimMilestone(m.target, m.label, m.chests, m.minLevel);
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl bg-gray-200 text-gray-600 text-xs font-bold cursor-pointer"
+                      >
+                        Wait
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClaimMilestone(m.target, m.label, m.chests, m.minLevel);
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-white text-xs font-extrabold shadow-sm cursor-pointer hover:brightness-105"
+                      >
+                        Select
+                      </button>
+                    )
+                  ) : (
+                    <span className="px-3 py-1.5 rounded-xl bg-gray-200 text-gray-500 text-xs font-bold">
+                      Locked
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );
